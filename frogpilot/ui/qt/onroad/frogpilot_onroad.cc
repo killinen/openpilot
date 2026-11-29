@@ -14,7 +14,7 @@ void FrogPilotOnroadWindow::updateState(const UIState &s, const FrogPilotUIState
   QJsonObject &frogpilot_toggles = fs.frogpilot_toggles;
   SubMaster &fpsm = *(fs.sm);
 
-  const cereal::CarState::Reader &carState = fpsm["carState"].getCarState();
+  const cereal::CarState::Reader &carState = (*s.sm)["carState"].getCarState();
   const cereal::CarControl::Reader &carControl = fpsm["carControl"].getCarControl();
 
   blindSpotLeft = carState.getLeftBlindspot();

@@ -1,4 +1,5 @@
 #include "frogpilot/ui/frogpilot_ui.h"
+#include "selfdrive/ui/ui.h"
 
 static void update_state(FrogPilotUIState *fs) {
   FrogPilotUIScene &frogpilot_scene = fs->frogpilot_scene;
@@ -6,8 +7,11 @@ static void update_state(FrogPilotUIState *fs) {
   SubMaster &sm = *(fs->sm);
   sm.update(0);
 
-  if (sm.updated("carState")) {
-    const cereal::CarState::Reader &carState = sm["carState"].getCarState();
+  // carState comes from UIState's SubMaster, which updates earlier in the same UI tick. A second
+  // subscription would take a reader slot on a queue that is full onroad (15 readers).
+  SubMaster &uism = *(uiState()->sm);
+  if (uism.updated("carState")) {
+    const cereal::CarState::Reader &carState = uism["carState"].getCarState();
     frogpilot_scene.parked = carState.getGearShifter() == cereal::CarState::GearShifter::PARK;
     frogpilot_scene.reverse = carState.getGearShifter() == cereal::CarState::GearShifter::REVERSE;
     frogpilot_scene.standstill = carState.getStandstill() && !frogpilot_scene.reverse;
@@ -64,7 +68,7 @@ void update_theme(FrogPilotUIState *fs) {
 
 FrogPilotUIState::FrogPilotUIState(QObject *parent) : QObject(parent) {
   sm = std::make_unique<SubMaster, const std::initializer_list<const char *>>({
-    "carControl", "carState", "controlsState", "deviceState", "frogpilotCarState", "frogpilotControlsState",
+    "carControl", "controlsState", "deviceState", "frogpilotCarState", "frogpilotControlsState",
     "frogpilotDeviceState", "frogpilotNavigation", "frogpilotPlan", "frogpilotRadarState", "liveDelay",
     "liveParameters", "liveTorqueParameters", "liveTracks", "navInstruction"
   });

@@ -64,8 +64,14 @@ private:
   ButtonControl* editApnButton;
   ButtonControl* hiddenNetworkButton;
   ToggleControl* meteredToggle;
+  ParamControl* phoneTelemetryToggle = nullptr;
+  ButtonControl* pairPhoneButton = nullptr;
+  ButtonControl* forgetPhoneButton = nullptr;
   WifiManager* wifi = nullptr;
   Params params;
+
+  void pairPhone();
+  void refreshPhoneTelemetry();
 
 signals:
   void backPress();

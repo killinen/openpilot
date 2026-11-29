@@ -175,7 +175,7 @@ void FrogPilotAnnotatedCameraWidget::paintFrogPilotWidgets(QPainter &p, UIState 
   FrogPilotUIScene &frogpilot_scene = fs.frogpilot_scene;
   UIScene &scene = s.scene;
 
-  const cereal::CarState::Reader &carState = fpsm["carState"].getCarState();
+  const cereal::CarState::Reader &carState = sm["carState"].getCarState();
   const cereal::FrogPilotCarState::Reader &frogpilotCarState = fpsm["frogpilotCarState"].getFrogpilotCarState();
   const cereal::FrogPilotNavigation::Reader &frogpilotNavigation = fpsm["frogpilotNavigation"].getFrogpilotNavigation();
   const cereal::FrogPilotPlan::Reader &frogpilotPlan = fpsm["frogpilotPlan"].getFrogpilotPlan();

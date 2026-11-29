@@ -64,12 +64,10 @@ void ExperimentalButton::updateState(const UIState &s, const FrogPilotUIState &f
   }
 
   // FrogPilot variables
-  SubMaster &fpsm = *(fs.sm);
-
   use_stock_wheel = frogpilot_toggles.value("wheel_image").toString() == "stock";
 
-  if (frogpilot_toggles.value("rotating_wheel").toBool() && steering_angle != -fpsm["carState"].getCarState().getSteeringAngleDeg()) {
-    steering_angle = -fpsm["carState"].getCarState().getSteeringAngleDeg();
+  if (frogpilot_toggles.value("rotating_wheel").toBool() && steering_angle != -(*s.sm)["carState"].getCarState().getSteeringAngleDeg()) {
+    steering_angle = -(*s.sm)["carState"].getCarState().getSteeringAngleDeg();
 
     update();
   } else if (!frogpilot_toggles.value("rotating_wheel").toBool()) {

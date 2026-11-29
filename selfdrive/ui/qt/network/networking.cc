@@ -3,14 +3,20 @@
 #include <algorithm>
 
 #include <QHBoxLayout>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QScrollBar>
 #include <QStyle>
+#include <QTimer>
+#include <QUuid>
+#include <QrCode.hpp>
 
 #include "selfdrive/ui/ui.h"
 #include "selfdrive/ui/qt/qt_window.h"
 #include "selfdrive/ui/qt/util.h"
 #include "selfdrive/ui/qt/widgets/controls.h"
 #include "selfdrive/ui/qt/widgets/scrollview.h"
+#include "system/hardware/hw.h"
 
 static const int ICON_WIDTH = 49;
 
@@ -151,6 +157,35 @@ AdvancedNetworking::AdvancedNetworking(QWidget* parent, WifiManager* wifi): QWid
   });
   list->addItem(editPasswordButton);
 
+  if (Hardware::TICI()) {
+    phoneTelemetryToggle = new ParamControl("PhoneTelemetryEnabled", tr("Phone telemetry"),
+                                            tr("Allow a paired Android phone to receive live telemetry over the hotspot."), "");
+    list->addItem(phoneTelemetryToggle);
+    connect(phoneTelemetryToggle, &ToggleControl::toggleFlipped, this, [this](bool enabled) {
+      if (!enabled) {
+        params.remove("PhoneTelemetryPairRequest");
+        params.remove("PhoneTelemetryPairResponse");
+      }
+      refreshPhoneTelemetry();
+    });
+    pairPhoneButton = new ButtonControl(tr("Pair phone"), tr("PAIR"),
+                                       tr("Connect the Android telemetry app over the comma hotspot."));
+    connect(pairPhoneButton, &ButtonControl::clicked, this, &AdvancedNetworking::pairPhone);
+    list->addItem(pairPhoneButton);
+    forgetPhoneButton = new ButtonControl(tr("Paired telemetry phone"), tr("FORGET"));
+    connect(forgetPhoneButton, &ButtonControl::clicked, this, [this]() {
+      if (!uiState()->scene.started &&
+          ConfirmationDialog::confirm(tr("Forget the paired telemetry phone?"), tr("Forget"), this) &&
+          !uiState()->scene.started) {
+        params.remove("PhoneTelemetryTokenHash");
+        forgetPhoneButton->hide();
+      }
+    });
+    list->addItem(forgetPhoneButton);
+    connect(uiState(), &UIState::offroadTransition, this, &AdvancedNetworking::refreshPhoneTelemetry);
+    refreshPhoneTelemetry();
+  }
+
   // IP address
   ipLabel = new LabelControl(tr("IP Address"), wifi->ipv4_address);
   list->addItem(ipLabel);
@@ -228,7 +263,94 @@ AdvancedNetworking::AdvancedNetworking(QWidget* parent, WifiManager* wifi): QWid
 void AdvancedNetworking::refresh() {
   ipLabel->setText(wifi->ipv4_address);
   tetheringToggle->setEnabled(true);
+  refreshPhoneTelemetry();
   update();
+}
+
+void AdvancedNetworking::refreshPhoneTelemetry() {
+  if (!phoneTelemetryToggle) return;
+  const bool offroad = !uiState()->scene.started;
+  phoneTelemetryToggle->refresh();
+  phoneTelemetryToggle->setEnabled(offroad);
+  pairPhoneButton->setEnabled(offroad && params.getBool("PhoneTelemetryEnabled"));
+  forgetPhoneButton->setEnabled(offroad);
+  forgetPhoneButton->setVisible(!params.get("PhoneTelemetryTokenHash").empty());
+}
+
+void AdvancedNetworking::pairPhone() {
+  if (uiState()->scene.started || !params.getBool("IsOffroad") || params.getBool("IsOnroad") ||
+      !params.getBool("PhoneTelemetryEnabled")) {
+    return;
+  }
+  if (!wifi->isTetheringEnabled() || wifi->getIp4Address() != "192.168.43.1") {
+    ConfirmationDialog::alert(tr("Enable Wi-Fi tethering and wait for the hotspot to start."), this);
+    return;
+  }
+
+  class PairDialog : public DialogBase {
+  public:
+    explicit PairDialog(QWidget *parent) : DialogBase(parent) {}
+  } dialog(this);
+
+  auto layout = new QVBoxLayout(&dialog);
+  layout->setContentsMargins(100, 50, 100, 50);
+  auto status = new QLabel(tr("Starting phone pairing…"), &dialog);
+  status->setAlignment(Qt::AlignCenter);
+  status->setWordWrap(true);
+  status->setStyleSheet("font-size: 52px;");
+  auto qr = new QLabel(&dialog);
+  qr->setAlignment(Qt::AlignCenter);
+  qr->setFixedSize(700, 700);
+  auto close = new QPushButton(tr("Close"), &dialog);
+  close->setFixedSize(350, 100);
+  connect(close, &QPushButton::clicked, &dialog, &QDialog::accept);
+  connect(uiState(), &UIState::offroadTransition, &dialog, [&](bool offroad) {
+    if (!offroad) dialog.reject();
+  });
+  layout->addWidget(status);
+  layout->addWidget(qr, 0, Qt::AlignCenter);
+  layout->addWidget(close, 0, Qt::AlignCenter);
+
+  const QByteArray request = QUuid::createUuid().toRfc4122().toHex();
+  params.remove("PhoneTelemetryPairResponse");
+  params.put("PhoneTelemetryPairRequest", request.toStdString());
+  QString shown;
+  QTimer refresh_timer(&dialog);
+  connect(&refresh_timer, &QTimer::timeout, &dialog, [&]() {
+    if (!params.getBool("PhoneTelemetryEnabled")) {
+      dialog.reject();
+      return;
+    }
+    const auto response = QJsonDocument::fromJson(QByteArray::fromStdString(params.get("PhoneTelemetryPairResponse"))).object();
+    if (response.value("request").toString().toLatin1() != request) return;
+    if (response.value("paired").toBool()) {
+      refresh_timer.stop();
+      qr->clear();
+      status->setText(tr("Phone paired. The app can reconnect on this hotspot."));
+      return;
+    }
+    const QString code = response.value("qr").toString();
+    if (code.isEmpty() || code == shown) return;
+    shown = code;
+    const auto encoded = qrcodegen::QrCode::encodeText(code.toUtf8().constData(), qrcodegen::QrCode::Ecc::LOW);
+    const int modules = encoded.getSize();
+    QImage pixels(modules + 8, modules + 8, QImage::Format_RGB32);
+    pixels.fill(Qt::white);
+    for (int y = 0; y < modules; ++y) {
+      for (int x = 0; x < modules; ++x) {
+        if (encoded.getModule(x, y)) pixels.setPixel(x + 4, y + 4, qRgb(0, 0, 0));
+      }
+    }
+    const int size = qr->width() / pixels.width() * pixels.width();
+    qr->setPixmap(QPixmap::fromImage(pixels.scaled(size, size, Qt::KeepAspectRatio, Qt::FastTransformation)));
+    status->setText(tr("Join this hotspot, then scan the code in openpilot telemetry."));
+  });
+  refresh_timer.start(250);
+  QTimer::singleShot(120000, &dialog, &QDialog::reject);
+  dialog.exec();
+  params.remove("PhoneTelemetryPairRequest");
+  params.remove("PhoneTelemetryPairResponse");
+  refresh();
 }
 
 void AdvancedNetworking::toggleTethering(int id) {

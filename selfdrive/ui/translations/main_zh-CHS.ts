@@ -106,6 +106,62 @@
         <source>Allow tethering with your data SIM and keep it active either while driving or continuously.</source>
         <translation type="gpt-5-generated">允许使用数据 SIM 启用网络共享，并在行驶期间或持续保持其处于活动状态。</translation>
     </message>
+    <message>
+        <source>Phone telemetry</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Allow a paired Android phone to receive live telemetry over the hotspot.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pair phone</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>PAIR</source>
+        <translation type="unfinished">配对</translation>
+    </message>
+    <message>
+        <source>Connect the Android telemetry app over the comma hotspot.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Paired telemetry phone</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>FORGET</source>
+        <translation type="unfinished">忽略</translation>
+    </message>
+    <message>
+        <source>Forget the paired telemetry phone?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Forget</source>
+        <translation type="unfinished">忽略</translation>
+    </message>
+    <message>
+        <source>Enable Wi-Fi tethering and wait for the hotspot to start.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Starting phone pairing…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation type="unfinished">关闭</translation>
+    </message>
+    <message>
+        <source>Phone paired. The app can reconnect on this hotspot.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Join this hotspot, then scan the code in openpilot telemetry.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>AnnotatedCameraWidget</name>

@@ -106,6 +106,62 @@
         <source>Allow tethering with your data SIM and keep it active either while driving or continuously.</source>
         <translation type="gpt-5-generated">Autorisez le partage de connexion avec votre carte SIM de données et maintenez-le actif soit pendant la conduite, soit en continu.</translation>
     </message>
+    <message>
+        <source>Phone telemetry</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Allow a paired Android phone to receive live telemetry over the hotspot.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pair phone</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>PAIR</source>
+        <translation type="unfinished">APPARIER</translation>
+    </message>
+    <message>
+        <source>Connect the Android telemetry app over the comma hotspot.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Paired telemetry phone</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>FORGET</source>
+        <translation type="unfinished">OUBLIER</translation>
+    </message>
+    <message>
+        <source>Forget the paired telemetry phone?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Forget</source>
+        <translation type="unfinished">Oublier</translation>
+    </message>
+    <message>
+        <source>Enable Wi-Fi tethering and wait for the hotspot to start.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Starting phone pairing…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation type="unfinished">Fermer</translation>
+    </message>
+    <message>
+        <source>Phone paired. The app can reconnect on this hotspot.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Join this hotspot, then scan the code in openpilot telemetry.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>AnnotatedCameraWidget</name>

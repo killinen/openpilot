@@ -42,6 +42,10 @@ def only_onroad(started: bool, params, CP: car.CarParams, classic_model, tinygra
 def only_offroad(started, params, CP: car.CarParams, classic_model, tinygrad_model, frogpilot_toggles) -> bool:
   return not started
 
+def phone_telemetry(started, params, CP: car.CarParams, classic_model, tinygrad_model, frogpilot_toggles) -> bool:
+  return params.get_bool("PhoneTelemetryEnabled") and bool(
+    params.get("PhoneTelemetryTokenHash") or (not started and params.get("PhoneTelemetryPairRequest")))
+
 # FrogPilot functions
 def allow_logging(started, params, CP: car.CarParams, classic_model, tinygrad_model, frogpilot_toggles) -> bool:
   return bool((not frogpilot_toggles.no_logging) and logging(started, params, CP, classic_model, tinygrad_model, frogpilot_toggles))
@@ -112,6 +116,8 @@ procs = [
   PythonProcess("updated", "system.updated.updated", always_run, enabled=not PC),
   PythonProcess("uploader", "system.loggerd.uploader", allow_uploads),
   PythonProcess("statsd", "system.statsd", allow_logging),
+  NativeProcess("phoneTelemetry", "", [sys.executable, "-m", "system.phone_telemetry.server"], phone_telemetry,
+                enabled=TICI, restart_on_exit=True),
   NativeProcess("teletyped", "", [sys.executable, "-m", "tools.teletyped.teletyped"], allow_goranconnect,
                 enabled=TICI, restart_on_exit=True),
 
