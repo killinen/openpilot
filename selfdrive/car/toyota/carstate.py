@@ -67,6 +67,18 @@ def ls600h_hrr_ecu_overtemperature(status, age_frames):
   )
 
 
+def ls600h_eps_faults(sensor):
+  """(temporary, permanent) EPS fault from STEER_TORQUE_SENSOR byte 0.
+
+  EPS_FAULT alone suspends assist and can clear again within about 0.5 s. With EPS_FAULT_LATCHED as
+  well (byte 0 = 0x9E) it stays until the next ignition cycle. EPS_FAULT_LATCHED without EPS_FAULT is
+  the key-off pattern (0x0E), not a fault.
+  """
+  fault = bool(sensor["EPS_FAULT"])
+  latched = fault and bool(sensor["EPS_FAULT_LATCHED"])
+  return fault and not latched, latched
+
+
 # Traffic signals for Speed Limit Controller - Credit goes to the DragonPilot team!
 def calculate_speed_limit(cp_cam, frogpilot_toggles):
   speed_limit_unit = cp_cam.vl["RSA1"]["TSGN1"]
@@ -209,6 +221,7 @@ class CarState(CarStateBase):
     # The HRR supplies an emulated torque value, not reliable driver-applied torque.
     # Keep it logged for analysis but do not use it to freeze lateral control.
     ret.steeringPressed = False
+    ret.steerFaultTemporary, ret.steerFaultPermanent = ls600h_eps_faults(cp.vl["STEER_TORQUE_SENSOR"])
 
     ret.leftBlinker = cp.vl["STEERING_LEVERS"]["TURN_SIGNALS"] == 1
     ret.rightBlinker = cp.vl["STEERING_LEVERS"]["TURN_SIGNALS"] == 2

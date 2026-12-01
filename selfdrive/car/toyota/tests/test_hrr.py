@@ -9,7 +9,8 @@ from opendbc.can.tests.test_packer_parser import can_list_to_can_capnp
 from openpilot.selfdrive.car.toyota import toyotacan
 from openpilot.selfdrive.car.toyota.carcontroller import CarController
 from openpilot.selfdrive.car.toyota.carstate import (LS600H_HRR_STATUS_MAX_AGE_FRAMES, LS600H_HRR_TEMPERATURE_MAX_AGE_FRAMES,
-                                                      LS600H_HRR_WRAP_HOLD_MAX_FRAMES, ls600h_hrr_ecu_overtemperature,
+                                                      LS600H_HRR_WRAP_HOLD_MAX_FRAMES, ls600h_eps_faults,
+                                                      ls600h_hrr_ecu_overtemperature,
                                                       ls600h_hrr_steering_valid, ls600h_hrr_wrap_holdover_valid)
 from openpilot.selfdrive.car.toyota.values import CAR, DBC, ToyotaFlags
 
@@ -88,6 +89,22 @@ def test_ls600h_hrr_true_angle_dbc_layout():
 
   assert parser.vl["HRR_TrueAngleStatus"]["True_Steering_Angle"] == -3.08
   assert parser.vl["HRR_TrueAngleStatus"]["DLY_Samples"] == 42
+
+
+def test_ls600h_eps_faults_from_recorded_frames():
+  # Byte 0 values recorded during the July 2026 EPS faults (routes 00000010-00000014).
+  parser = CANParser(DBC[CAR.LEXUS_LS600h]["pt"], [("STEER_TORQUE_SENSOR", 0)], 0)
+  cases = {
+    "8800050000fffef4": (False, False),  # normal
+    "8a0000000002655b": (False, False),  # torque data invalid only (pending)
+    "9800a2000000cf73": (True, False),   # intermittent: assist suspended, can clear
+    "9a00000000ff0104": (True, False),
+    "9e00000000000008": (False, True),   # latched until the ignition cycle
+    "0e00000000000078": (False, False),  # key-off, not a fault
+  }
+  for frame, expected in cases.items():
+    parser.update_strings([can_list_to_can_capnp([[0x260, 0, bytes.fromhex(frame), 0]])])
+    assert ls600h_eps_faults(parser.vl["STEER_TORQUE_SENSOR"]) == expected, frame
 
 
 def test_ls600h_hrr_wrap_holdover_requirements():

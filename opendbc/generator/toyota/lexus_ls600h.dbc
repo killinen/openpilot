@@ -162,8 +162,17 @@ BO_ 608 STEER_TORQUE_SENSOR: 8 XXX
  SG_ STEER_ANGLE : 31|16@0- (0.0573,0) [-500|500] "" XXX
  SG_ STEER_ANGLE_INITIALIZING : 3|1@0+ (1,0) [0|1] "" XXX
  SG_ STEER_OVERRIDE : 0|1@0+ (1,0) [0|1] "" XXX
+ SG_ EPS_TORQUE_INVALID : 1|1@0+ (1,0) [0|1] "" XXX
+ SG_ EPS_FAULT_LATCHED : 2|1@0+ (1,0) [0|1] "" XXX
+ SG_ EPS_FAULT : 4|1@0+ (1,0) [0|1] "" XXX
+ SG_ EPS_ACTIVE : 7|1@0+ (1,0) [0|1] "" XXX
  SG_ CHECKSUM : 63|8@0+ (1,0) [0|255] "" XXX
-CM_ BO_ 608 "Observed continuously on bus 2 at approximately 49.5 Hz in the source route.";
+CM_ BO_ 608 "Observed continuously on bus 2 at approximately 49.5 Hz in the source route. Byte 0 is normally 0x88 (EPS_ACTIVE and STEER_ANGLE_INITIALIZING set). Fault bits were identified from summer 2026 mid-drive EPS faults (routes 00000010-00000014 and 00000025).";
+CM_ SG_ 608 STEER_ANGLE_INITIALIZING "Always set on the LS600h while the EPS is awake; not an initialization flag on this car.";
+CM_ SG_ 608 EPS_TORQUE_INVALID "Driver-torque data invalid: torque bytes are zero in frames with this bit set. Flickers first, before EPS_FAULT. Also set together with EPS_FAULT_LATCHED.";
+CM_ SG_ 608 EPS_FAULT_LATCHED "Latched (hard) EPS fault when EPS_ACTIVE is also set: byte 0 0x9E with all data bytes zero, until the next ignition cycle. Also set at key-off with EPS_ACTIVE clear (0x0E), which is not a fault.";
+CM_ SG_ 608 EPS_FAULT "EPS fault, assist suspended. Can clear again within about 0.5 s (intermittent); stays set when latched.";
+CM_ SG_ 608 EPS_ACTIVE "EPS awake and reporting. Clears at key-off.";
 
 BO_ 622 LS600H_EPS_STATUS_26E: 8 XXX
  SG_ CH0_STATUS : 7|4@0+ (1,0) [0|15] "" XXX
@@ -967,8 +976,13 @@ BO_ 610 EPS_STATUS: 5 EPS
  SG_ IPAS_STATE : 3|4@0+ (1,0) [0|15] "" XXX
  SG_ LKA_STATE : 31|7@0+ (1,0) [0|127] "" XXX
  SG_ TYPE : 24|1@0+ (1,0) [0|1] "" XXX
+ SG_ EPS_ASSIST_AVAILABLE : 8|1@0+ (1,0) [0|1] "" XXX
+ SG_ EPS_HIGH_ASSIST : 9|1@0+ (1,0) [0|1] "" XXX
  SG_ CHECKSUM : 39|8@0+ (1,0) [0|255] "" XXX
-CM_ BO_ 610 "Matched by address, DLC, and plausible decoded values to toyota_new_mc_pt.dbc; observed continuously on bus 1 at approximately 4.40 Hz in route 9f2573520aa994fd/00000004--52b0dd2646.";
+CM_ BO_ 610 "Matched by address, DLC, and plausible decoded values to toyota_new_mc_pt.dbc; observed continuously on bus 1 at approximately 4.40 Hz in route 9f2573520aa994fd/00000004--52b0dd2646. Normally 00 01 00 02.";
+CM_ SG_ 610 LKA_STATE "Raw 1 in normal operation; 0 while an EPS fault is latched (see STEER_TORQUE_SENSOR EPS_FAULT_LATCHED).";
+CM_ SG_ 610 EPS_ASSIST_AVAILABLE "Clears when STEER_TORQUE_SENSOR EPS_FAULT sets and returns if the fault clears.";
+CM_ SG_ 610 EPS_HIGH_ASSIST "Set during parking manoeuvres at high assist (about 1400 EPS torque, below 3 m/s). Not a fault.";
 
 BO_ 620 LS600H_26C: 5 XXX
  SG_ LS600H_26C_BYTE_0 : 0|8@1+ (1,0) [0|255] "" XXX
