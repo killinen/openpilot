@@ -63,6 +63,16 @@ def run_new_modeld(started, params, CP: car.CarParams, classic_model, tinygrad_m
 def run_speed_limit_filler(started, params, CP: car.CarParams, classic_model, tinygrad_model, frogpilot_toggles) -> bool:
   return bool(frogpilot_toggles.speed_limit_filler)
 
+def hrr_calibrating(params: Params) -> bool:
+  return bool(params.get("HrrTorqueCalibration"))
+
+def run_pandad(started, params, CP: car.CarParams, classic_model, tinygrad_model, frogpilot_toggles) -> bool:
+  # The guided HRR torque calibration owns the Panda directly while it runs.
+  return not hrr_calibrating(params)
+
+def run_hrr_torque_calibd(started, params, CP: car.CarParams, classic_model, tinygrad_model, frogpilot_toggles) -> bool:
+  return hrr_calibrating(params)
+
 def run_tinygrad_modeld(started, params, CP: car.CarParams, classic_model, tinygrad_model, frogpilot_toggles) -> bool:
   return bool(started and tinygrad_model)
 
@@ -97,7 +107,8 @@ procs = [
   PythonProcess("qcomgpsd", "system.qcomgpsd.qcomgpsd", qcomgps, enabled=TICI),
   #PythonProcess("ugpsd", "system.ugpsd", only_onroad, enabled=TICI),
   PythonProcess("navd", "selfdrive.navd.navd", only_onroad),
-  PythonProcess("pandad", "selfdrive.pandad.pandad", always_run),
+  PythonProcess("pandad", "selfdrive.pandad.pandad", run_pandad),
+  PythonProcess("hrr_torque_calibd", "selfdrive.debug.hrr_torque_calibd", run_hrr_torque_calibd, enabled=not PC),
   PythonProcess("paramsd", "selfdrive.locationd.paramsd", only_onroad),
   PythonProcess("lagd", "selfdrive.locationd.lagd", only_onroad),
   NativeProcess("ubloxd", "system/ubloxd", ["./ubloxd"], ublox, enabled=TICI),

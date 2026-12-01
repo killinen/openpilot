@@ -12,11 +12,13 @@ import struct
 import sys
 import threading
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from openpilot.selfdrive.debug import hrr_can_test as hrr
 
 if TYPE_CHECKING:
+  from collections.abc import Callable
+
   from panda import Panda
 
 
@@ -25,6 +27,30 @@ CONFIG_MAX_ATTEMPTS = 5
 STATUS_START_TIMEOUT_S = 3.0
 RELAY_ACK_TIMEOUT_S = 0.75
 NATIVE_BASELINE_TIME_S = 5.0
+
+
+class CalibrationAborted(RuntimeError):
+  """Raised when the operator (or the UI) asks a running calibration to stop."""
+
+
+class EpsHardFault(RuntimeError):
+  """The EPS latched a hard fault (0x260 byte 0 = 0x9E); it clears only with an ignition cycle."""
+
+
+EPS_WARNING_GAP_S = 1.0
+EPS_WARNING_TEXT = {
+  "pending": "EPS flagged the torque signal invalid (pending fault)",
+  "intermittent": "Intermittent EPS fault: assist suspended",
+}
+EPS_HARD_FAULT_TEXT = "EPS hard fault (latched); switch the ignition off and on to clear it"
+
+
+class CalibrationObserver(Protocol):
+  """Optional structured progress sink used by the guided UI daemon."""
+
+  def stage(self, text: str, fraction: float) -> None: ...
+
+  def recommendation(self, winner: CalibrationResult, cautions: list[str], dly_low: int, dly_high: int) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -281,6 +307,12 @@ class CalibrationSession:
     self.rx_frames_by_bus = [0, 0, 0]
     self.stop_event = threading.Event()
     self.safety_event = threading.Event()
+    self.abort_event = threading.Event()
+    self.eps_state: str | None = None
+    self.eps_hard_fault = False
+    self.eps_warnings: list[str] = []
+    self.eps_last_seen: dict[str, float] = {}
+    self.on_eps_warning: Callable[[str], None] | None = None
     self.monitor_thread = threading.Thread(target=self._monitor_loop, name="hrr-cal-monitor", daemon=True)
     self.stream_thread = threading.Thread(target=self._stream_loop, name="hrr-cal-stream", daemon=True)
 
@@ -315,9 +347,13 @@ class CalibrationSession:
             self.lock.notify_all()
         elif rx_bus == self.torque_bus and address == hrr.STEER_TORQUE_SENSOR_ADDR:
           try:
+            eps_state = hrr.classify_eps_state(payload)
             driver_torque, eps_torque = hrr.decode_steer_torque_sensor(payload)
           except ValueError:
             continue
+          self._note_eps_state(eps_state, now)
+          if eps_state != "ok":
+            continue  # torque bytes are zeroed in flagged frames; keep them out of the measurements
           with self.lock:
             self.samples.append(TorqueSample(now, driver_torque, eps_torque))
             engaged = self.engaged
@@ -359,12 +395,62 @@ class CalibrationSession:
       actual = f"REL={self.rel} RELE={self.rele}"
     raise RuntimeError(f"HRR relays did not report {'ON' if engaged else 'OFF'} ({actual})")
 
+  def _note_eps_state(self, state: str, now: float) -> None:
+    with self.lock:
+      self.eps_state = state
+      self.lock.notify_all()
+    if state == "hard_fault":
+      if not self.eps_hard_fault:
+        self.eps_hard_fault = True
+        print(f"ERROR: {EPS_HARD_FAULT_TEXT}")
+      self.safety_event.set()
+      return
+    if state not in EPS_WARNING_TEXT:
+      return
+    # One warning per episode: pending flickers frame by frame, so join frames less than 1 s apart.
+    last = self.eps_last_seen.get(state)
+    self.eps_last_seen[state] = now
+    if last is not None and now - last < EPS_WARNING_GAP_S:
+      return
+    message = EPS_WARNING_TEXT[state]
+    self.eps_warnings.append(message)
+    if self.on_eps_warning is not None:
+      self.on_eps_warning(message)
+    else:
+      print(f"WARNING: {message}")
+
+  def check_eps_ready(self, timeout: float = 2.0) -> None:
+    """Refuse to start while the EPS is latched in a hard fault or reports off."""
+    deadline = time.monotonic() + timeout
+    with self.lock:
+      while self.eps_state is None and time.monotonic() < deadline:
+        self.lock.wait(max(0.0, deadline - time.monotonic()))
+      state = self.eps_state
+    if state is None:
+      raise RuntimeError(f"no STEER_TORQUE_SENSOR (0x260) frames on bus {self.torque_bus}")
+    if state == "hard_fault":
+      raise EpsHardFault(EPS_HARD_FAULT_TEXT)
+    if state == "off":
+      raise RuntimeError("EPS reports off (0x260 byte 0 = 0x0E), so torque data is zero; turn the ignition on")
+
+  def raise_if_stopped(self) -> None:
+    if self.abort_event.is_set():
+      raise CalibrationAborted("calibration aborted")
+    if self.eps_hard_fault:
+      raise EpsHardFault(EPS_HARD_FAULT_TEXT)
+
+  def request_abort(self) -> None:
+    """Stop the calibration at the next wait point; safe to call from another thread."""
+    self.abort_event.set()
+    self.safety_event.set()
+
   def _abort_if_unsafe(self) -> None:
     if not self.safety_event.is_set():
       return
     try:
       self.set_engaged(False)
     finally:
+      self.raise_if_stopped()
       raise RuntimeError(f"driver torque exceeded safety limit {self.max_driver_torque} Ncm")
 
   def _transition_wait(self) -> None:
@@ -391,7 +477,12 @@ class CalibrationSession:
         self.requested_torque = current
       self._transition_wait()
 
-  def wait_initial_status(self) -> ConfigStatus:
+  def wait_initial_status(self, on_waiting: Callable[[str, str], bool] | None = None) -> ConfigStatus:
+    """Wait for HRR_ConfigStatus.
+
+    Without a callback the operator is prompted on the terminal. With one, it is called after every
+    unsuccessful startup window with (message, hint) and returns False to give up.
+    """
     while True:
       deadline = time.monotonic() + STATUS_START_TIMEOUT_S
       with self.lock:
@@ -403,6 +494,18 @@ class CalibrationSession:
           return self.config
         seen_frames = self.rx_frames - start_frames
         seen_by_bus = tuple(current - start for current, start in zip(self.rx_frames_by_bus, start_by_bus, strict=True))
+      if self.abort_event.is_set():
+        raise CalibrationAborted("startup aborted while waiting for CAN/HRR traffic")
+      if on_waiting is not None:
+        if seen_frames == 0:
+          message, hint = "No CAN traffic", "Turn the ignition ON. The calibration keeps waiting."
+        else:
+          bus_text = ", ".join(f"bus {index}: {count}" for index, count in enumerate(seen_by_bus) if count)
+          message = f"CAN traffic present ({bus_text}), but no HRR status (0x639)"
+          hint = "Check that the HRR is powered and connected."
+        if not on_waiting(message, hint):
+          raise CalibrationAborted("startup aborted while waiting for CAN/HRR traffic")
+        continue
       print("\nNo HRR configuration status received yet.")
       if seen_frames == 0:
         print("No CAN bus traffic was received during the startup window.")
@@ -504,6 +607,9 @@ class CalibrationSession:
   def measure(self, phase: str, dly: int, zero_offset: int, command_torque: int, settle_s: float,
               sample_s: float, noise_weight: float) -> Measurement:
     self.safety_event.clear()
+    if self.abort_event.is_set() or self.eps_hard_fault:
+      self.safety_event.set()
+    self._abort_if_unsafe()
     self.transition_pair(dly, zero_offset)
     if not self.engaged:
       self.set_requested_torque(0)
@@ -528,6 +634,8 @@ class CalibrationSession:
       samples = [sample for sample in self.samples if started <= sample.timestamp <= ended]
     minimum_samples = max(5, round(sample_s * 20.0))
     if len(samples) < minimum_samples:
+      if self.eps_state != "ok":
+        raise RuntimeError(f"only {len(samples)} valid torque samples in {sample_s:g}s; EPS state is {self.eps_state}")
       raise RuntimeError(f"only {len(samples)} torque samples in {sample_s:g}s; expected at least {minimum_samples}")
     measurement = summarize_samples(phase, dly, zero_offset, command_torque, samples, noise_weight)
     print(f"  {measurement.format()}")
@@ -553,11 +661,15 @@ def measure_native_driver_torque(session: CalibrationSession, original: ConfigSt
   session.set_engaged(False)
   settle_deadline = time.monotonic() + args.settle_time
   while time.monotonic() < settle_deadline:
-    time.sleep(min(0.05, max(0.0, settle_deadline - time.monotonic())))
+    if session.safety_event.wait(min(0.05, max(0.0, settle_deadline - time.monotonic()))):
+      session.raise_if_stopped()
+      session.safety_event.clear()
   started = time.monotonic()
   deadline = started + NATIVE_BASELINE_TIME_S
   while time.monotonic() < deadline:
-    time.sleep(min(0.05, max(0.0, deadline - time.monotonic())))
+    if session.safety_event.wait(min(0.05, max(0.0, deadline - time.monotonic()))):
+      session.raise_if_stopped()
+      session.safety_event.clear()
   ended = time.monotonic()
   with session.lock:
     samples = [sample for sample in session.samples if started <= sample.timestamp <= ended]
@@ -681,6 +793,26 @@ def print_profile_summary(best_by_dly: list[Measurement], args) -> None:
           + f"{point.std:6.2f} {point.robust_std:6.2f} | {point.score:6.2f} {dly_score:8.2f}")
 
 
+def recommendation_cautions(winner: CalibrationResult, response_reference: float,
+                            dly_low: int, dly_high: int, zero_limit: int) -> list[str]:
+  cautions = [] if winner.loaded is None else winner.loaded.cautions()
+  if (winner.loaded is not None and response_reference >= 10.0 and
+      abs(winner.loaded.odd_response) < response_reference * 0.5):
+    cautions.append("loaded response is less than half the finalist median")
+  if winner.zero.dly in {dly_low, dly_high} and dly_low != dly_high:
+    cautions.append("best DLY is at the sweep boundary; repeat with a wider DLY offset")
+  if abs(winner.zero.zero_offset) == zero_limit:
+    cautions.append("best zero offset is at the configured search boundary")
+  return cautions
+
+
+def eps_warning_summary(warnings: list[str]) -> list[str]:
+  counts: dict[str, int] = {}
+  for warning in warnings:
+    counts[warning] = counts.get(warning, 0) + 1
+  return [f"{text} ({count}x during the run)" for text, count in counts.items()]
+
+
 def print_ranking(results: list[CalibrationResult], original: ConfigStatus,
                   dly_low: int, dly_high: int, zero_limit: int) -> None:
   response_reference = loaded_response_reference(results)
@@ -722,13 +854,7 @@ def print_ranking(results: list[CalibrationResult], original: ConfigStatus,
         + f"zero RMS={loaded.return_rms:.2f} Ncm, span={loaded.zero_span:.2f} Ncm.")
   print(f"  Repeatability/noise: {loaded.repeatability:.2f} Ncm local-response range, "
         + f"{loaded.loaded_noise:.2f} Ncm loaded std noise.")
-  cautions = loaded.cautions()
-  if response_reference >= 10.0 and abs(loaded.odd_response) < response_reference * 0.5:
-    cautions.append("loaded response is less than half the finalist median")
-  if winner.zero.dly in {dly_low, dly_high} and dly_low != dly_high:
-    cautions.append("best DLY is at the sweep boundary; repeat with a wider DLY offset")
-  if abs(winner.zero.zero_offset) == zero_limit:
-    cautions.append("best zero offset is at the configured search boundary")
+  cautions = recommendation_cautions(winner, response_reference, dly_low, dly_high, zero_limit)
   print("  CAUTION: " + "; ".join(cautions) + "." if cautions else
         "  PASS: centered, locally symmetric, repeatable, and baseline-stable after both torque directions.")
   if winner.zero.dly != original.dly:
@@ -751,8 +877,23 @@ def walk_profile_path(session: CalibrationSession, target_dly: int,
       raise RuntimeError("lost HRR config status while walking DLY path")
 
 
+# Share of the run spent in each phase, used only for the UI progress bar.
+_PROGRESS_PROFILE = (0.03, 0.60)
+_PROGRESS_REFIT = (0.60, 0.72)
+_PROGRESS_LOADED = (0.72, 0.95)
+
+
 def run_calibration(session: CalibrationSession, original: ConfigStatus, dly_start: int,
-                    dly_offset: int, args) -> tuple[CalibrationResult, list[Measurement]]:
+                    dly_offset: int, args,
+                    observer: CalibrationObserver | None = None) -> tuple[CalibrationResult, list[Measurement]]:
+  def stage(text: str, fraction: float) -> None:
+    if observer is not None:
+      observer.stage(text, fraction)
+
+  def span(bounds: tuple[float, float], index: int, count: int) -> float:
+    return bounds[0] + (bounds[1] - bounds[0]) * index / max(count, 1)
+
+  stage("Native torque baseline", 0.0)
   print(f"\nNative Driver_Torque baseline before sweep ({NATIVE_BASELINE_TIME_S:g}s, HRR resolver relays OFF):")
   native_before = measure_native_driver_torque(session, original, args, "native_before")
   dly_low = max(0, dly_start - dly_offset)
@@ -766,6 +907,7 @@ def run_calibration(session: CalibrationSession, original: ConfigStatus, dly_sta
   all_measurements: list[Measurement] = []
   best_by_dly: list[Measurement] = []
   print(f"\n[1/{len(dly_values)}] DLY={dly_start} (center)")
+  stage(f"DLY sweep 1/{len(dly_values)} (DLY {dly_start})", span(_PROGRESS_PROFILE, 0, len(dly_values)))
   center_best, measurements = calibrate_zero(session, dly_start, original.zero_offset, args, "profile")
   all_measurements.extend(measurements)
   best_by_dly.append(center_best)
@@ -774,6 +916,7 @@ def run_calibration(session: CalibrationSession, original: ConfigStatus, dly_sta
   low_seed = center_best.zero_offset
   for dly in low_group:
     print(f"\n[{index}/{len(dly_values)}] DLY={dly} (low side, seed={low_seed:+d})")
+    stage(f"DLY sweep {index}/{len(dly_values)} (DLY {dly})", span(_PROGRESS_PROFILE, index - 1, len(dly_values)))
     best, measurements = calibrate_zero(session, dly, low_seed, args, "profile")
     all_measurements.extend(measurements)
     best_by_dly.append(best)
@@ -790,6 +933,7 @@ def run_calibration(session: CalibrationSession, original: ConfigStatus, dly_sta
   high_seed = center_best.zero_offset
   for dly in high_group:
     print(f"\n[{index}/{len(dly_values)}] DLY={dly} (high side, seed={high_seed:+d})")
+    stage(f"DLY sweep {index}/{len(dly_values)} (DLY {dly})", span(_PROGRESS_PROFILE, index - 1, len(dly_values)))
     best, measurements = calibrate_zero(session, dly, high_seed, args, "profile")
     all_measurements.extend(measurements)
     best_by_dly.append(best)
@@ -809,7 +953,9 @@ def run_calibration(session: CalibrationSession, original: ConfigStatus, dly_sta
     print(f"  finalist DLY={finalist.dly}: trimmed std={finalist.std:.2f}, mean={finalist.mean:+.2f}, "
           + f"DLYscore={dly_score:.2f}, robust_std={finalist.robust_std:.2f}")
   validated: list[Measurement] = []
-  for finalist in finalists:
+  for finalist_index, finalist in enumerate(finalists):
+    stage(f"Re-checking finalist {finalist_index + 1}/{len(finalists)} (DLY {finalist.dly})",
+          span(_PROGRESS_REFIT, finalist_index, len(finalists)))
     walk_profile_path(session, finalist.dly, profile_by_dly)
     session.transition_pair(finalist.dly, finalist.zero_offset)
     refined, measurements = fine_refit_zero(session, finalist, args)
@@ -820,7 +966,9 @@ def run_calibration(session: CalibrationSession, original: ConfigStatus, dly_sta
   results = [CalibrationResult(point, None) for point in validated]
   if args.validation_torque > 0:
     results = []
-    for point in validated:
+    for point_index, point in enumerate(validated):
+      stage(f"Loaded test {point_index + 1}/{len(validated)} (DLY {point.dly})",
+            span(_PROGRESS_LOADED, point_index, len(validated)))
       walk_profile_path(session, point.dly, profile_by_dly)
       session.transition_pair(point.dly, point.zero_offset)
       loaded, measurements = validate_loaded(session, point, args)
@@ -833,9 +981,17 @@ def run_calibration(session: CalibrationSession, original: ConfigStatus, dly_sta
   winner = results[0]
 
   session.set_requested_torque(0)
+  stage("Native torque baseline", _PROGRESS_LOADED[1])
   print(f"\nNative Driver_Torque baseline after sweep ({NATIVE_BASELINE_TIME_S:g}s, HRR resolver relays OFF):")
   native_after = measure_native_driver_torque(session, original, args, "native_after")
   print_native_comparison(native_before, native_after, winner)
+  cautions = recommendation_cautions(winner, response_reference, dly_low, dly_high, args.zero_limit)
+  eps_cautions = eps_warning_summary(session.eps_warnings)
+  for caution in eps_cautions:
+    print(f"  CAUTION: {caution}; measurements near it may be affected.")
+  if observer is not None:
+    observer.recommendation(winner, cautions + eps_cautions, dly_low, dly_high)
+    observer.stage("Done", 1.0)
   return winner, [native_before, *all_measurements, native_after]
 
 
@@ -870,8 +1026,10 @@ def run_self_test() -> None:
   def point(command: int, mean: float) -> Measurement:
     return Measurement("load", 20, -3, command, 100, mean, mean, 2.0, 2.0, 50, 2.0)
 
-  sequence = (point(0, 1.0), point(100, 52.0), point(0, 2.0), point(-100, -47.0), point(0, 3.0),
-              point(-100, -46.0), point(0, 4.0), point(100, 55.0), point(0, 5.0))
+  # Each loaded point is exactly +/-50 Ncm from the average of its neighbouring zero points,
+  # on a baseline that drifts by 1 Ncm per point.
+  sequence = (point(0, 1.0), point(100, 51.5), point(0, 2.0), point(-100, -47.5), point(0, 3.0),
+              point(-100, -46.5), point(0, 4.0), point(100, 54.5), point(0, 5.0))
   loaded = LoadedValidation(point(0, 1.0), sequence, 100, 1.0)
   assert loaded.positive_mean == 50.0 and loaded.negative_mean == -50.0
   assert loaded.odd_response == 50.0 and loaded.response_gain == 0.5
@@ -880,6 +1038,9 @@ def run_self_test() -> None:
   assert loaded.loaded_noise == 2.0
   status = ConfigStatus.decode(struct.pack("<BhhBBB", 27, -3, 40, 0x06, 9, 12))
   assert status.dly == 27 and status.zero_offset == -3 and status.applied and status.save_succeeded
+  for frame, state in (("88", "ok"), ("8a", "pending"), ("98", "intermittent"), ("9a", "intermittent"),
+                       ("9e", "hard_fault"), ("0e", "off"), ("08", "ok")):
+    assert hrr.classify_eps_state(bytes.fromhex(frame + "00" * 7)) == state, frame
   print("HRR torque-calibration self-test passed.")
 
 
@@ -966,6 +1127,7 @@ def main() -> None:
     session.start()
     session_started = True
     original = session.wait_initial_status()
+    session.check_eps_ready()
     print(f"Current active settings: DLY={original.dly}, zero={original.zero_offset:+d} "
           + f"({original.zero_offset / 10:+.1f}deg), angle_offset={original.angle_offset:+d}, dirty={original.dirty}")
     if original.dirty and not args.allow_dirty_start:

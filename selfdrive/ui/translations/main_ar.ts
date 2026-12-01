@@ -400,6 +400,18 @@
         <source>Pair your device with Konik connect (stable.konik.ai).</source>
         <translation type="gpt-5-generated">أقرِن جهازك مع Konik connect (stable.konik.ai).</translation>
     </message>
+    <message>
+        <source>HRR Torque Calibration</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>CALIBRATE</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Guided calibration of the LS600h HRR DLY and SVEC zero offset from stationary steering torque. The car must be parked; takes about 10 minutes.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>DriveStats</name>
@@ -4874,6 +4886,226 @@ Developer - Highly customizable settings for seasoned enthusiasts</source>
     <message>
         <source>REMOVE</source>
         <translation type="obsolete">إزالة</translation>
+    </message>
+</context>
+<context>
+    <name>HrrTorqueCalibrationDialog</name>
+    <message>
+        <source>HRR Torque Calibration</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Finds the HRR &lt;b&gt;DLY&lt;/b&gt; and &lt;b&gt;SVEC zero offset&lt;/b&gt; that make the measured steering torque read zero with no load, then checks the best candidates with a small torque in both directions. It takes about 10 minutes.&lt;br&gt;&lt;br&gt;&lt;b&gt;Before you start:&lt;/b&gt;&lt;br&gt;• The car is parked and secured.&lt;br&gt;• Nobody touches the steering wheel or linkage during the run.&lt;br&gt;• Be ready to switch off the ignition.&lt;br&gt;&lt;br&gt;openpilot's Panda connection is stopped while calibrating and comes back when you close this screen. Nothing is written to the HRR flash unless you choose Save at the end.&lt;br&gt;&lt;br&gt;After connecting you can also enter DLY and zero offset values by hand instead of calibrating.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation type="unfinished">إلغاء</translation>
+    </message>
+    <message>
+        <source>Connect to HRR</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Starting calibration…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>HRR connected</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Advanced…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Enter values manually…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Advanced calibration</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>DLY sweep centre</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>DLY sweep ±</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Validation torque</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Every DLY from centre − offset to centre + offset is tested. Widen the sweep if the last run warned that the best DLY was at the edge. Use a validation torque that cannot turn the wheel; 0 Ncm skips the loaded check.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation type="unfinished">السابق</translation>
+    </message>
+    <message>
+        <source>Start</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Enter values manually</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>DLY</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>SVEC zero offset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Writes these values straight to the HRR flash, with no sweep or check. They start out as the HRR's current values. The zero offset moves in 0.1° steps.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save to HRR</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>These are already the HRR's saved values.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Write DLY %1 and zero offset %2 (%3°) to the HRR flash?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Saving to HRR flash…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Calibrating — hands off the wheel</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Abort</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Abort the calibration? The original HRR settings will be restored.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Calibration result</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Discard</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Write the recommended DLY and zero offset to the HRR flash?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation type="unfinished">إغلاق</translation>
+    </message>
+    <message>
+        <source>Stopping pandad and opening the Panda.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The HRR has active settings that differ from its flash. Calibrate from them anyway?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Starting…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cancelling…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The calibration process stopped unexpectedly.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Check the HRR settings with hrr_can_test.py before driving.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Current HRR settings: &lt;b&gt;DLY %1&lt;/b&gt;, &lt;b&gt;zero %2&lt;/b&gt; (%3°).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The HRR has unsaved active settings (they differ from flash).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Default calibration
+DLY %1 ± %2 · %3 Ncm check</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Recommended &lt;b&gt;DLY %1&lt;/b&gt; (now %2) and &lt;b&gt;zero %3&lt;/b&gt; = %4° (now %5).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Unloaded torque %1 Ncm, noise %2 Ncm.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Loaded response %1 Ncm, asymmetry %2 %, return to zero %3 Ncm RMS.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>PASS</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>centred, symmetric, repeatable and stable under load.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>centred with no load (loaded check skipped).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>CAUTION</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Calibration saved</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Calibration not saved</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Calibration aborted</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>EPS hard fault</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Calibration failed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The original settings could not be restored. Power-cycle the HRR to reload them from flash.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Full log: %1</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

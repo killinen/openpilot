@@ -153,6 +153,33 @@ def decode_config_status(payload: bytes) -> tuple[int, int, int, bool, bool, boo
           bool(flags & 0x04), last_command, counter)
 
 
+# STEER_TORQUE_SENSOR (0x260) byte 0 flags, named as in lexus_ls600h.dbc. Normal is 0x88.
+EPS_TORQUE_INVALID = 0x02
+EPS_FAULT_LATCHED = 0x04
+EPS_FAULT = 0x10
+EPS_ACTIVE = 0x80
+
+
+def classify_eps_state(payload: bytes) -> str:
+  """Classify 0x260 byte 0: 'ok', 'pending', 'intermittent', 'hard_fault' or 'off'.
+
+  * pending: driver-torque data flagged invalid (its torque bytes are zero), no fault yet
+  * intermittent: EPS fault with assist suspended, which can clear again
+  * hard_fault: latched fault (0x9E, data zeroed) until the next ignition cycle
+  * off: the key-off pattern (0x0E), latched bit without the fault bit; data zeroed
+  """
+  if not payload:
+    raise ValueError("empty STEER_TORQUE_SENSOR payload")
+  flags = payload[0]
+  if flags & EPS_FAULT:
+    return "hard_fault" if flags & EPS_FAULT_LATCHED else "intermittent"
+  if flags & EPS_FAULT_LATCHED:
+    return "off"
+  if flags & EPS_TORQUE_INVALID:
+    return "pending"
+  return "ok"
+
+
 def decode_steer_torque_sensor(payload: bytes) -> tuple[int, int]:
   """Decode driver and EPS torque from Toyota/Lexus STEER_TORQUE_SENSOR (0x260)."""
   if len(payload) < 7:

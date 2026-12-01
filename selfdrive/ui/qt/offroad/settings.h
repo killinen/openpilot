@@ -75,6 +75,7 @@ private slots:
 private:
   Params params;
   ButtonControl *pair_device;
+  ButtonControl *hrr_torque_calib_btn;
 };
 
 class TogglesPanel : public ListWidget {

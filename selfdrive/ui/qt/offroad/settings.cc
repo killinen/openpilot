@@ -9,6 +9,7 @@
 #include "common/watchdog.h"
 #include "common/util.h"
 #include "selfdrive/ui/qt/network/networking.h"
+#include "selfdrive/ui/qt/offroad/hrr_calibration.h"
 #include "selfdrive/ui/qt/offroad/settings.h"
 #include "selfdrive/ui/qt/qt_window.h"
 #include "selfdrive/ui/qt/widgets/prime.h"
@@ -321,6 +322,15 @@ DevicePanel::DevicePanel(SettingsWindow *parent) : ListWidget(parent) {
   });
   addItem(resetCalibBtn);
 
+  hrr_torque_calib_btn = new ButtonControl(tr("HRR Torque Calibration"), tr("CALIBRATE"),
+                                           tr("Guided calibration of the LS600h HRR DLY and SVEC zero offset from stationary "
+                                              "steering torque. The car must be parked; takes about 10 minutes."));
+  connect(hrr_torque_calib_btn, &ButtonControl::clicked, [=]() {
+    HrrTorqueCalibrationDialog dialog(this);
+    dialog.exec();
+  });
+  addItem(hrr_torque_calib_btn);
+
   auto retrainingBtn = new ButtonControl(tr("Review Training Guide"), tr("REVIEW"), tr("Review the rules, features, and limitations of openpilot"));
   connect(retrainingBtn, &ButtonControl::clicked, [=]() {
     if (ConfirmationDialog::confirm(tr("Are you sure you want to review the training guide?"), tr("Review"), this)) {
@@ -441,6 +451,17 @@ void DevicePanel::poweroff() {
 
 void DevicePanel::showEvent(QShowEvent *event) {
   pair_device->setVisible(uiState()->primeType() == PrimeType::UNPAIRED);
+
+  bool hrr_car = false;
+  auto cp_bytes = params.get("CarParamsPersistent");
+  if (!cp_bytes.empty()) {
+    AlignedBuffer aligned_buf;
+    capnp::FlatArrayMessageReader cmsg(aligned_buf.align(cp_bytes.data(), cp_bytes.size()));
+    std::string car_fingerprint = cmsg.getRoot<cereal::CarParams>().getCarFingerprint();
+    hrr_car = car_fingerprint == "LEXUS_LS600h";
+  }
+  // Keep the entry visible while a calibration is running so it can be reopened.
+  hrr_torque_calib_btn->setVisible(hrr_car || !params.get("HrrTorqueCalibration").empty());
   ListWidget::showEvent(event);
 }
 

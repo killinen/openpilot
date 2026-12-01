@@ -150,6 +150,35 @@ wheel on the secured vehicle:
 python3 selfdrive/debug/hrr_torque_calibrate.py --dly-offset 10 --validation-torque 100
 ```
 
+### Guided calibration on the device
+
+On an LS600h, **Settings → Device → HRR Torque Calibration** runs the same calibration from the
+device screen. Tapping *Connect to HRR* sets the `HrrTorqueCalibration` param; manager then stops
+pandad and starts [hrr_torque_calibd.py](hrr_torque_calibd.py), which owns the Panda the same way
+the script does. If the ignition is off, the screen asks you to turn it on. The device stays offroad
+during calibration because pandad is not reporting ignition.
+
+* **Default calibration** sweeps the current DLY ±5 with a 100 Ncm loaded check.
+* **Advanced…** sets the DLY sweep centre, the sweep offset (up to ±20) and the validation torque
+  (0–300 Ncm in 10 Ncm steps, 0 skips the loaded check).
+
+* **Enter values manually…** sets DLY and `SVEC_ZERO_OFFSET` (0.1° steps) directly and saves them
+  to flash after a confirmation, with no sweep or check.
+
+Both the guided run and the script watch the EPS fault flags in `STEER_TORQUE_SENSOR` (0x260)
+byte 0. A pending fault (`EPS_TORQUE_INVALID`) or an intermittent one (`EPS_FAULT` without
+`EPS_FAULT_LATCHED`) is shown as a warning and listed as a CAUTION with the result; the run continues.
+Flagged frames carry zeroed torque, so they are left out of every measurement. A hard fault (both
+`EPS_FAULT` and `EPS_FAULT_LATCHED`, byte 0 `0x9E`) stops the run at once: the relays open and the
+original pair is restored. It clears only with an ignition cycle. The run also refuses to start if
+the EPS is already in a hard fault or reports off (`0x0E`).
+
+Every other option uses the script's defaults. The result screen shows the recommendation with
+PASS or CAUTION notes. *Save to HRR* writes it to flash; *Discard*, *Abort*, an error, or 10 minutes
+without a decision restores the original active pair. The full text log is saved to
+`/data/media/0/hrr_calibration/torque_<time>.log`. When the process finishes it clears the request
+param, so manager starts pandad again.
+
 ## [hrr_angle_calibrate.py](hrr_angle_calibrate.py)
 
 Guided electrical and steering-reference calibration for the HRR `IN_Angle` and `OU_Angle`
