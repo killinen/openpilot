@@ -24,6 +24,10 @@ TRQI_LANE_CHANGE_JERK_MIN_SPEED = 16.67  # m/s, 60 km/h
 
 class CarInterface(CarInterfaceBase):
   def get_torque_feedforward_scale(self, v_ego: float) -> float:
+    if i30_uses_trqi_steering():
+      # TRQI 0.2.9 fixed the EPS torque shortfall above ~67 km/h that 1.08 was partly covering, and
+      # larger curves then overshot (2026-12-01/02 drives). Taper between the 60 and 75 km/h map rows.
+      return float(interp(v_ego, [0.0, 16.7, 20.8, 40.0], [1.08, 1.08, 1.0, 1.0]))
     # Breakpoints in m/s correspond to 0, 36, 72, 90, ~100, and 144 km/h.
     return float(interp(v_ego, [0.0, 10.0, 20.0, 25.0, 27.8, 40.0], [1.08, 1.08, 1.08, 1.08, 1.0, 1.0]))
 

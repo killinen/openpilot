@@ -65,6 +65,16 @@ def test_i30_tune_only_applies_to_trqi(monkeypatch, trqi, threshold, tau):
   assert ci.get_torque_setpoint_filter_tau() == tau
 
 
+@pytest.mark.parametrize("trqi,v_ego,scale", [
+  (True, 15.0, 1.08), (True, 18.75, 1.04), (True, 20.8, 1.0), (True, 30.0, 1.0),
+  (False, 15.0, 1.08), (False, 25.0, 1.08), (False, 30.0, 1.0),
+])
+def test_feedforward_scale_tapers_earlier_for_trqi(monkeypatch, trqi, v_ego, scale):
+  monkeypatch.setattr(i30_interface, "i30_uses_trqi_steering", lambda: trqi)
+  ci = i30_interface.CarInterface.__new__(i30_interface.CarInterface)
+  assert ci.get_torque_feedforward_scale(v_ego) == pytest.approx(scale)
+
+
 def test_other_cars_keep_defaults():
   assert CarInterfaceBase.get_torque_friction_threshold(None) == FRICTION_THRESHOLD
   assert CarInterfaceBase.get_torque_setpoint_filter_tau(None) == 0.0
