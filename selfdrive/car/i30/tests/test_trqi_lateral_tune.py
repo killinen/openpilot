@@ -66,10 +66,10 @@ def test_i30_tune_only_applies_to_trqi(monkeypatch, trqi, threshold, tau):
 
 
 @pytest.mark.parametrize("trqi,v_ego,scale", [
-  (True, 15.0, 1.08), (True, 18.75, 1.04), (True, 20.8, 1.0), (True, 30.0, 1.0),
+  (True, 0.0, 1.0), (True, 10.0, 1.0), (True, 15.0, 1.0), (True, 20.8, 1.0), (True, 30.0, 1.0),
   (False, 15.0, 1.08), (False, 25.0, 1.08), (False, 30.0, 1.0),
 ])
-def test_feedforward_scale_tapers_earlier_for_trqi(monkeypatch, trqi, v_ego, scale):
+def test_feedforward_scale_is_flat_for_trqi(monkeypatch, trqi, v_ego, scale):
   monkeypatch.setattr(i30_interface, "i30_uses_trqi_steering", lambda: trqi)
   ci = i30_interface.CarInterface.__new__(i30_interface.CarInterface)
   assert ci.get_torque_feedforward_scale(v_ego) == pytest.approx(scale)
