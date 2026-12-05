@@ -12,6 +12,7 @@
 #include "common/util.h"
 #include "common/watchdog.h"
 #include "system/hardware/hw.h"
+#include "system/phone_telemetry/relay.h"
 
 #define BACKLIGHT_DT 0.05
 #define BACKLIGHT_TS 10.00
@@ -347,6 +348,8 @@ UIState::UIState(QObject *parent) : QObject(parent) {
 
 void UIState::update() {
   update_sockets(this);
+  static PhoneTelemetryRelay phone_relay((Hardware::PC() ? Path::comma_home() : "/data") + "/phone_telemetry/snapshots.sock");
+  phone_relay.update(*sm);
   update_state(this, frogpilotUIState());
   updateStatus(frogpilotUIState());
 

@@ -16,6 +16,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import capnp
 from aiohttp import WSMsgType, web
 
 from openpilot.common.swaglog import cloudlog
@@ -36,6 +37,7 @@ TOKEN_HASH = "PhoneTelemetryTokenHash"
 WIRE_VERSION = 2
 # MSGQ has 15 reader slots per topic. Subscribe only if at least three stay free after this reader.
 MAX_EXISTING_READERS = 11
+RELAY_TOPICS = frozenset({"carState", "controlsState", "deviceState"})
 
 def offroad(params):
   return params.get_bool("IsOffroad") and not params.get_bool("IsOnroad")
@@ -129,8 +131,57 @@ def read_path(message, path):
 
 
 class CerealReader:
-  def __init__(self):
+  def __init__(self, directory):
     self.sockets = {}
+    self.relay_path = directory / "snapshots.sock"
+    self.relay = None
+    self.retry_relay_at = 0.0
+
+  def close_relay(self):
+    if self.relay is not None:
+      self.relay.close()
+      self.relay = None
+      self.relay_path.unlink(missing_ok=True)
+
+  def read_relay(self, topics, latest):
+    from cereal import messaging
+
+    if not topics:
+      self.close_relay()
+      return
+    if self.relay is None:
+      # run() owns the listener and its mode-0700 identity directory. A killed
+      # service can leave a socket pathname behind.
+      if time.monotonic() < self.retry_relay_at:
+        return
+      sock = None
+      try:
+        self.relay_path.unlink(missing_ok=True)
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        sock.setblocking(False)
+        sock.bind(str(self.relay_path))
+      except OSError as error:
+        if sock is not None:
+          sock.close()
+        cloudlog.warning(f"phone telemetry: cannot open local relay: {error}")
+        self.retry_relay_at = time.monotonic() + 5
+        return
+      self.relay = sock
+
+    for _ in range(32):
+      try:
+        raw = self.relay.recv(256 * 1024)
+      except BlockingIOError:
+        break
+      try:
+        event = messaging.log_from_bytes(raw)
+        topic = event.which()
+      except (capnp.KjException, ValueError):
+        continue
+      if topic in topics:
+        # The UI may repeat its last sample. Preserve the source timestamp so
+        # duplicates and queued samples age out even if the publisher stops.
+        latest[topic] = event, event.logMonoTime // 1_000_000
 
   def socket(self, topic, conflate):
     """A reused subscriber, or None while subscribing could exhaust the topic's reader slots."""
@@ -149,7 +200,8 @@ class CerealReader:
     from cereal import messaging
 
     topics = {key.split(".", 1)[0] for key in fields}
-    for topic in topics:
+    self.read_relay(topics & RELAY_TOPICS, latest)
+    for topic in topics - RELAY_TOPICS:
       sock = self.socket(topic, conflate=True)
       event = messaging.recv_one_or_none(sock) if sock is not None else None
       if event is not None:
@@ -159,7 +211,7 @@ class CerealReader:
     for key in fields:
       topic = key.split(".", 1)[0]
       event, received_ms = latest.get(topic, (None, now_ms))
-      age = now_ms - received_ms
+      age = max(0, now_ms - received_ms)
       value = None
       valid = event is not None and event.valid and age <= 1500
       if valid:
@@ -214,6 +266,7 @@ class TelemetryServer:
 
     if self.transport:
       self.transport.abort()
+      self.reader.close_relay()
     transport = self.transport = request.transport
     car_params = self.params.get("CarParams") or self.params.get("CarParamsPersistent")
     identity = car_identity(car_params)
@@ -249,6 +302,8 @@ class TelemetryServer:
       next_auth_check = 0.0
       while not ws.closed and self.transport is transport:
         await asyncio.sleep(1 / RATE_HZ)
+        if self.transport is not transport:
+          return
         now = time.monotonic()
         if now >= next_auth_check:
           if not self.params.get_bool(ENABLED) or self.params.get(TOKEN_HASH) != active_token:
@@ -285,6 +340,7 @@ class TelemetryServer:
       pass
     finally:
       if self.transport is transport:
+        self.reader.close_relay()
         self.transport = None
       await ws.close()
     return ws
@@ -343,7 +399,7 @@ async def run(params, directory):
     return
   context, fingerprint, _ = tls_identity(directory)
   pairing = Pairing(params, fingerprint)
-  server = TelemetryServer(params, pairing, CerealReader())
+  server = TelemetryServer(params, pairing, CerealReader(directory))
   while params.get_bool(ENABLED):
     if hotspot_ready():
       try:
@@ -366,6 +422,7 @@ async def run(params, directory):
           server.transport.abort()
         # Cleanup stops the site, which still uses the socket, so close the socket afterwards.
         await runner.cleanup()
+        server.reader.close_relay()
         sock.close()
     await asyncio.sleep(1)
 

@@ -2,7 +2,9 @@ import asyncio
 import base64
 import hashlib
 import json
+import socket
 import struct
+import time
 from pathlib import Path
 
 import pytest
@@ -36,7 +38,7 @@ class TestPhoneTelemetry:
     assert hashlib.sha256(base64.urlsafe_b64decode(certificate)).hexdigest() == fingerprint
     self.fingerprint = Fingerprint(bytes.fromhex(fingerprint))
     self.pairing = Pairing(self.params, fingerprint)
-    self.reader = CerealReader()
+    self.reader = CerealReader(tmp_path / "tls")
     self.server = TelemetryServer(self.params, self.pairing, self.reader)
     runner = web.AppRunner(self.server.app(), access_log=None)
     await runner.setup()
@@ -79,7 +81,12 @@ class TestPhoneTelemetry:
     assert token.encode() not in self.params.get(TOKEN_HASH)
 
     self.params.put_bool("IsOnroad", True)
-    pub = messaging.pub_sock("carState")
+    fields = ["carState.vEgo", "controlsState.active", "deviceState.thermalStatus"]
+    topics = [key.split(".")[0] for key in fields]
+    # Fill all source reader slots before the phone makes its first selection.
+    publishers = [messaging.pub_sock(topic) for topic in topics]
+    readers = [messaging.sub_sock(topic) for topic in topics for _ in range(15)]
+    assert len(publishers) == 3 and len(readers) == 45
     headers = {"Authorization": "Bearer " + token}
     async with self.client.ws_connect(self.address + "/telemetry", headers=headers, ssl=self.fingerprint) as ws:
       catalog = await ws.receive_json(timeout=2)
@@ -87,20 +94,24 @@ class TestPhoneTelemetry:
       assert catalog["rateHz"] == 5
       await asyncio.sleep(0.25)
       assert not self.reader.sockets
-      await ws.send_json({"type": "select", "revision": 1, "fields": ["carState.vEgo"]})
+      await ws.send_json({"type": "select", "revision": 1, "fields": fields})
       snap = await ws.receive_json(timeout=2)
       assert snap["revision"] == 1
-      assert not snap["readings"]["carState.vEgo"]["valid"]
-      msg = messaging.new_message("carState", valid=True)
-      msg.carState.vEgo = 21.5
-      pub.send(msg.to_bytes())
+      assert not any(r["valid"] for r in snap["readings"].values())
+      with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sender:
+        for topic in topics:
+          msg = messaging.new_message(topic, valid=True)
+          if topic == "carState":
+            msg.carState.vEgo = 21.5
+          sender.sendto(msg.to_bytes(), str(self.reader.relay_path))
       snap = await ws.receive_json(timeout=2)
-      assert snap["readings"]["carState.vEgo"] == {"value": 21.5, "valid": True, "ageMs": 0}
-      first_socket = self.reader.sockets["carState"]
+      assert [snap["readings"][k]["value"] for k in fields] == [21.5, False, "green"]
+      assert all(r["valid"] for r in snap["readings"].values())
+      assert not self.reader.sockets
+      assert [msgq_readers(topic) for topic in topics] == [15, 15, 15]
       await ws.send_json({"type": "select", "revision": 2, "fields": ["carState.brakePressed"]})
       snap = await ws.receive_json(timeout=2)
       assert set(snap["readings"]) == {"carState.brakePressed"}
-      assert self.reader.sockets["carState"] is first_socket
       await ws.send_json({"type": "select", "revision": 3, "fields": ["sendcan"]})
       message = await ws.receive(timeout=2)
       assert message.type == WSMsgType.CLOSE
@@ -110,7 +121,8 @@ class TestPhoneTelemetry:
       assert (await ws.receive_json(timeout=2))["type"] == "catalog"
       await ws.send_json({"type": "select", "revision": 1, "fields": ["carState.vEgo"]})
       await ws.receive_json(timeout=2)
-      assert self.reader.sockets["carState"] is first_socket
+      assert not self.reader.sockets
+      assert [msgq_readers(topic) for topic in topics] == [15, 15, 15]
       self.params.remove(TOKEN_HASH)
       async with asyncio.timeout(2):
         async for _ in ws:
@@ -239,23 +251,41 @@ class TestPhoneTelemetry:
     prefix = f"phone_telemetry_test_{tmp_path.name}"
     monkeypatch.setenv("OPENPILOT_PREFIX", prefix)
     monkeypatch.delenv("ZMQ", raising=False)
-    queue = Path("/dev/shm") / prefix / "carState"
+    queue = Path("/dev/shm") / prefix / "liveParameters"
     queue.parent.mkdir(parents=True, exist_ok=True)
     try:
       assert msgq_readers("liveDelay") == 0
       queue.write_bytes(struct.pack("<Q", MAX_EXISTING_READERS + 1) + bytes(64))
-      assert msgq_readers("carState") == MAX_EXISTING_READERS + 1
-      reader = CerealReader()
-      assert reader.socket("carState", conflate=True) is None
-      assert not reader.snapshot(["carState.vEgo"], 0, {})["carState.vEgo"]["valid"]
+      assert msgq_readers("liveParameters") == MAX_EXISTING_READERS + 1
+      reader = CerealReader(tmp_path)
+      assert reader.socket("liveParameters", conflate=True) is None
+      assert not reader.snapshot(["liveParameters.steerRatio"], 0, {})["liveParameters.steerRatio"]["valid"]
       assert not CanDecoder(profile_for(("i30", ""))).read([], None)
     finally:
       queue.unlink()
       queue.parent.rmdir()
 
-  def test_listens_without_bind_to_device_permission(self):
-    import socket
+  def test_relay_preserves_age_and_invalid_samples(self, tmp_path):
+    reader = CerealReader(tmp_path)
+    latest = {}
+    fields = ["carState.vEgo"]
+    now = time.monotonic_ns() // 1_000_000
+    reader.snapshot(fields, now, latest)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sender:
+      sender.sendto(b"truncated", str(reader.relay_path))
+      msg = messaging.new_message("carState", valid=True, logMonoTime=now * 1_000_000)
+      raw = msg.to_bytes()
+      sender.sendto(raw, str(reader.relay_path))
+      assert reader.snapshot(fields, now + 500, latest)[fields[0]] == {"value": 0.0, "valid": True, "ageMs": 500}
+      sender.sendto(raw, str(reader.relay_path))
+      assert reader.snapshot(fields, now + 1600, latest)[fields[0]] == {"value": None, "valid": False, "ageMs": 1600}
+      invalid = messaging.new_message("carState", valid=False, logMonoTime=(now + 1800) * 1_000_000)
+      sender.sendto(invalid.to_bytes(), str(reader.relay_path))
+      assert not reader.snapshot(fields, now + 1800, latest)[fields[0]]["valid"]
+    reader.snapshot([], now + 2000, {})
+    assert not reader.relay_path.exists()
 
+  def test_listens_without_bind_to_device_permission(self):
     class Unprivileged(socket.socket):
       # Like the comma user on the AGNOS 4.9 kernel, without CAP_NET_RAW.
       def setsockopt(self, level, option, value):
