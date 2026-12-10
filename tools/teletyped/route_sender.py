@@ -931,7 +931,7 @@ def get_pending_drive_transfers(device_id):
   if not headers:
     return []
   try:
-    res = http_get(f"{DRIVE_TRANSFER_LIST_PATH}/{device_id}", headers=headers, timeout=TIMEOUT)
+    res = http_get(f"{DRIVE_TRANSFER_LIST_PATH}/{device_id}?pending_only=true", headers=headers, timeout=TIMEOUT)
     res.raise_for_status()
     transfers = res.json()
     return [t for t in transfers if t.get("status") in ("queued", "retry")]
