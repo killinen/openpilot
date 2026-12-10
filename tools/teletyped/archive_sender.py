@@ -745,6 +745,7 @@ def run_pipeline(root, device_id, client, facts, binary, source, stop, workers=2
 
   futures = {}
   next_inventory = next_claim = 0.0
+  idle_delay = 5
   inventory_revision = None
   claim_id = None
   try:
@@ -795,8 +796,11 @@ def run_pipeline(root, device_id, client, facts, binary, source, stop, workers=2
               job = client.post("/claim", {"request_id": claim_id}).get("job")
               claim_id = None
               if not job:
-                next_claim = time.monotonic() + (2 if futures else 5)
+                next_claim = time.monotonic() + (2 if futures else idle_delay)
+                if not futures:
+                  idle_delay = min(30, idle_delay * 2)
                 break
+              idle_delay = 5
               futures[
                 pool.submit(
                   transfer_job,
