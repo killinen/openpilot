@@ -73,14 +73,29 @@ def test_hrr_scale_changes_only_kinematic_feedforward(direction, speed_kph):
     c.pid.i = direction * .03
   base_steer, _, base_log = baseline.update(True, cs, FakeVM(), params, False, target / speed**2, False, .33, llk, None, None)
   hrr_steer, _, hrr_log = hrr.update(True, cs, FakeVM(), params, False, target / speed**2, False, .33, llk, None, None)
-  kinematic_ff = target - params.roll * ACCELERATION_DUE_TO_GRAVITY - .02
-  extra_ff = (hrr.torque_feedforward_scale(speed) - 1) * kinematic_ff
+  # Roll compensation and latAccelOffset are not scaled.
+  extra_ff = (hrr.torque_feedforward_scale(speed) - 1) * target
   assert hrr_log.f - base_log.f == pytest.approx(extra_ff, abs=1e-7)
   for field in ['error', 'p', 'i', 'd', 'actualLateralAccel', 'desiredLateralAccel']:
     assert getattr(hrr_log, field) == pytest.approx(getattr(base_log, field))
   assert hrr_steer - base_steer == pytest.approx(-extra_ff / 2.0)
   assert hrr.pid.pos_limit == baseline.pid.pos_limit == 2.0
   assert hrr.pid.neg_limit == baseline.pid.neg_limit == -2.0
+
+
+@pytest.mark.parametrize('roll', [-.02, .02])
+@pytest.mark.parametrize('speed_kph', [50, 60, 100])
+def test_hrr_roll_compensation_is_not_scaled(roll, speed_kph):
+  speed = speed_kph / 3.6
+  cs, params, llk = inputs(speed=speed)
+  params.roll = roll
+  c = controller(CAR.LEXUS_LS600h)
+  c.torque_deadband_comp = lambda v_ego: 0.0
+  c.torque_params.latAccelOffset = .02
+  c.torque_params.friction = 0.0
+  _, _, log = c.update(True, cs, FakeVM(), params, False, 0.0, False, .33, llk, None, None)
+  assert c.torque_feedforward_scale(speed) > 1.2
+  assert log.f == pytest.approx(-roll * ACCELERATION_DUE_TO_GRAVITY - .02)
 
 
 @pytest.mark.parametrize('direction', [-1, 1])

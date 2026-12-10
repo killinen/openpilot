@@ -109,12 +109,13 @@ class LatControlTorque(LatControl):
 
       # do error correction in lateral acceleration space, convert at end to handle non-linear torque responses correctly
       pid_log.error = float(error)
-      ff = gravity_adjusted_future_lateral_accel
+      # Scale only the kinematic feedforward. Road roll and the offset are forces the rack must
+      # hold whatever the car's motion response, so scaling them over-compensates camber.
+      # Feedback gains, the torque factor and controller/actuator limits remain independent.
+      ff = future_desired_lateral_accel * self.torque_feedforward_scale(CS.vEgo)
+      ff += gravity_adjusted_future_lateral_accel - future_desired_lateral_accel
       # latAccelOffset corrects roll compensation bias from device roll misalignment relative to car roll
       ff -= self.torque_params.latAccelOffset
-      # Scale the kinematic feedforward before adding friction. Feedback gains,
-      # the torque factor and controller/actuator limits remain independent.
-      ff *= self.torque_feedforward_scale(CS.vEgo)
       # TODO jerk is weighted by lat_delay for legacy reasons, but should be made independent of it
       ff += get_friction(error, lateral_accel_deadzone, FRICTION_THRESHOLD, self.torque_params)
 
