@@ -296,3 +296,23 @@ def test_corrupt_queue_is_preserved_instead_of_reset(queue_setup, raw):
     telemetry._load_state()
   with open(path, "rb") as file:
     assert file.read() == raw
+
+
+def test_rejected_batch_is_retained_and_the_next_batch_uploads(monkeypatch):
+  state = {"jobs": {"route": {
+    "status": "pending_upload", "fingerprint": "revision", "next_batch": 0,
+    "payloads": [{"batch_index": 0}, {"batch_index": 1}],
+  }}}
+  uploaded = []
+  def post(url, *, data, headers, timeout):
+    uploaded.append(data)
+    return SimpleNamespace(status_code=422 if len(uploaded) == 1 else 201, raise_for_status=lambda: None)
+  monkeypatch.setattr(telemetry, "http_post", post)
+  monkeypatch.setattr(telemetry, "_save_state", lambda value: None)
+  monkeypatch.setattr(telemetry, "_is_onroad", lambda: False)
+  telemetry._upload_pending(state, "route", {})
+  assert len(uploaded) == 2
+  job = state["jobs"]["route"]
+  assert job["rejected_payloads"] == [{"batch_index": 0}]
+  assert job["status"] == "validation_failed"
+  assert not telemetry._needs_analysis(job, "revision")

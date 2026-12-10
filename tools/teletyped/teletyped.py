@@ -227,7 +227,7 @@ def fetch_ssh_request(device_id):
 
 
 def fetch_device_actions(device_id):
-  url = f"{API_URL}/device-actions/{device_id}"
+  url = f"{API_URL}/device-actions/{device_id}?status=pending"
   headers = build_auth_headers()
   if not headers:
     return []

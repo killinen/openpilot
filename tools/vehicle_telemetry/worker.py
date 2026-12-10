@@ -208,7 +208,7 @@ def _needs_analysis(job: dict[str, Any], fingerprint: str) -> bool:
     return False
   if job.get("fingerprint") != fingerprint:
     return True
-  if job.get("status") in {"uploaded", "no_data"}:
+  if job.get("status") in {"uploaded", "no_data", "validation_failed"}:
     return False
   elapsed = time.time() - job.get("last_attempt_at", 0)
   return not 0 <= elapsed < TELEMETRY_RETRY_INTERVAL
@@ -231,10 +231,20 @@ def _upload_pending(state: dict[str, Any], key: str, headers: dict[str, str]) ->
         timeout=30,
       )
       # This endpoint only returns 409 for an identical stored batch.
-      if response.status_code != 409:
+      if response.status_code == 422:
+        job.setdefault("rejected_batches", []).append(job["next_batch"])
+        log(f"Telemetry validation failed for {key} batch {job['next_batch']}", "WARN")
+      elif response.status_code != 409:
         response.raise_for_status()
       job["next_batch"] += 1
       _save_state(state)
+    if rejected := job.get("rejected_batches"):
+      state["jobs"][key] = {
+        "fingerprint": job["fingerprint"], "status": "validation_failed",
+        "rejected_payloads": [job["payloads"][i] for i in rejected],
+      }
+      _save_state(state)
+      return
     state["jobs"][key] = {"fingerprint": job["fingerprint"], "status": "uploaded"}
     _save_state(state)
     log(f"Uploaded vehicle telemetry: {key}")
