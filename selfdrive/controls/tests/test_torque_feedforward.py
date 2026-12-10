@@ -153,6 +153,18 @@ def test_hrr_deadband_comp_limits_follow_speed():
     assert c.pid.pos_limit == pytest.approx(limit)
 
 
+def test_hrr_ignores_learned_lat_accel_offset():
+  c = controller(CAR.LEXUS_LS600h)
+  c.update_live_torque_params(2.0, -.13, .07)
+  assert c.torque_params.latAccelOffset == 0.0
+
+
+def test_other_cars_use_learned_lat_accel_offset():
+  c = controller()
+  c.update_live_torque_params(2.0, -.13, .07)
+  assert c.torque_params.latAccelOffset == pytest.approx(-.13)
+
+
 def test_hrr_live_params_keep_deadband_limits():
   c = controller(CAR.LEXUS_LS600h)
   cs, params, llk = inputs(speed=60 / 3.6)

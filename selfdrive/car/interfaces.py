@@ -262,6 +262,10 @@ class CarInterfaceBase(ABC):
     """Car-specific torque controller integral gain, or None for the controller default."""
     return None
 
+  def get_torque_lat_accel_offset(self, learned: float) -> float:
+    """latAccelOffset the torque controller uses, given the one torqued learned."""
+    return learned
+
   def get_torque_deadband_comp(self, v_ego: float) -> float:
     """Extra torque, in the direction of the requested lateral acceleration, that the torque
     controller adds to overcome a steering deadband near centre. 0 disables it."""

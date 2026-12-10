@@ -44,7 +44,10 @@ small-correction gain was 0.70 in the sim vs 0.77 on the car.
 | 2026-11-27 | Ki 0.45 → 0.6 | Tracking error −2 to −4% at every speed, torque rate +1–4%. The map is confirmed: removing it gives +15% error at 50–70 km/h | this commit |
 
 Also tested on 2026-11-22 and not shipped:
-- **Removing the learned latAccelOffset:** worse at every speed.
+- **Removing the learned latAccelOffset:** looked worse at every speed. That result was invalid:
+  each window started from the logged integral, which already cancelled the offset. `run(i0=...)`
+  now sets the starting integral; use `i0='shift'` for steady comparisons that change the
+  feedforward, and `i0='zero'` for behaviour right after engaging.
 - **Friction 0.10:** small gain.
 
 Also tested on 2026-11-27 and not shipped:
@@ -62,4 +65,6 @@ Also tested on 2026-11-27 and not shipped:
   treat a predicted jitter rise as a lower bound.
 - **Lane position:** the setpoint is open loop, so the sim can't predict lane position. Slow
   tracking error is the drift proxy.
+- **After engaging:** the `i0='zero'` drift test has not been checked against real engagements;
+  only its direction (rightward with the learned offset) matches the car.
 - **When to refit:** refit the plant after any HRR firmware, calibration or EPS change.

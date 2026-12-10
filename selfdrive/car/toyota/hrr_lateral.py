@@ -13,6 +13,14 @@ from openpilot.common.numpy_fast import interp
 # for 1-4% more torque rate, a better trade than Kp 1.0. 0.75 doubled both.
 TORQUE_KI = 0.6
 
+# The learned latAccelOffset (about -0.13) pushed right on flat road, and the integral spent about
+# 0.19 cancelling it. The integral starts from zero at each engagement, so the car drifted about
+# 0.3 m right in the first 10 s. EPS column torque on straights follows road roll and is about zero
+# on flat road, also when driving by hand, so the roll estimate needs no offset. In the LS600h sim
+# (2026-12-10), 0 with the roll term outside the feedforward scale removed most of that drift at
+# 70-140 km/h and was neutral in steady driving.
+TORQUE_LAT_ACCEL_OFFSET = 0.0
+
 
 def torque_feedforward_scale(v_ego: float) -> float:
   # Temporary motion-response compensation for HRR v0.1. 1.45 at motorway speed rang at about 1.3 Hz
@@ -28,7 +36,5 @@ def torque_deadband_comp(v_ego: float) -> float:
   # 0.10-0.15 m right of where the model asked and steered too little of its small corrections.
   # In the LS600h sim (2026-11-22, 21 drives) 0.10 at 50-70 km/h cut slow tracking error 15% for 12%
   # more torque rate. It starts at 35 km/h (no engaged data below, steep low-speed Kp) and is gone by
-  # 90 km/h, so the motorway tuning, where jitter matters most, is unchanged. The torque learner only
-  # supplies latAccelOffset here (lateral accel factor and friction are fixed), which the map's odd
-  # shape barely biases.
+  # 90 km/h, so the motorway tuning, where jitter matters most, is unchanged.
   return float(interp(v_ego * 3.6, [35.0, 50.0, 70.0, 90.0], [0.0, 0.10, 0.10, 0.0]))

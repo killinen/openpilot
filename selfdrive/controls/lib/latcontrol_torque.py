@@ -43,6 +43,8 @@ class LatControlTorque(LatControl):
     self.torque_feedforward_scale = CI.get_torque_feedforward_scale
     car_ki = CI.get_torque_ki()
     self.torque_deadband_comp = CI.get_torque_deadband_comp
+    self.lat_accel_offset = CI.get_torque_lat_accel_offset
+    self.torque_params.latAccelOffset = self.lat_accel_offset(self.torque_params.latAccelOffset)
     self.deadband_torque = 0.0
     # With deadband compensation, an integral left over from the last engagement would be
     # amplified on the first frames of the next one, so it starts from zero instead.
@@ -57,7 +59,7 @@ class LatControlTorque(LatControl):
 
   def update_live_torque_params(self, latAccelFactor, latAccelOffset, friction):
     self.torque_params.latAccelFactor = latAccelFactor
-    self.torque_params.latAccelOffset = latAccelOffset
+    self.torque_params.latAccelOffset = self.lat_accel_offset(latAccelOffset)
     self.torque_params.friction = friction
     self.update_limits()
 
