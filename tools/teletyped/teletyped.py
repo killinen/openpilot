@@ -1,8 +1,11 @@
 import argparse
 import hashlib
+import fcntl
 import json
 import os
 import signal
+import sqlite3
+from contextlib import closing
 import socket
 import subprocess
 import threading
@@ -227,7 +230,7 @@ def fetch_ssh_request(device_id):
 
 
 def fetch_device_actions(device_id):
-  url = f"{API_URL}/device-actions/{device_id}?status=pending"
+  url = f"{API_URL}/device-actions/{device_id}?status=recoverable"
   headers = build_auth_headers()
   if not headers:
     return []
@@ -246,7 +249,7 @@ def fetch_device_actions(device_id):
   return []
 
 
-def acknowledge_device_action(device_id, action_id, status, message=None):
+def acknowledge_device_action(device_id, action_id, status, message=None, *, boot_id=None):
   url = f"{API_URL}/device-actions/{device_id}/ack"
   headers = build_auth_headers()
   if not headers:
@@ -255,8 +258,10 @@ def acknowledge_device_action(device_id, action_id, status, message=None):
     "action_id": action_id,
     "status": status,
   }
+  if boot_id:
+    payload["boot_id"] = boot_id
   if message:
-    payload["message"] = str(message)
+    payload["message"] = str(message)[:512]
   try:
     response = http_post(url, headers=headers, json=payload, timeout=5)
     response.raise_for_status()
@@ -294,80 +299,88 @@ def _ensure_disable_power_down_default():
     log(f"⚠️ Failed to initialize DisablePowerDown param: {e}", "WARN")
 
 
+def _boot_id():
+  with open("/proc/sys/kernel/random/boot_id") as file:
+    return file.read().strip()
+
+
+def _apply_device_action(kind, reason):
+  if kind == "reboot":
+    HARDWARE.reboot(reason=reason)
+  elif kind == "check_update":
+    _get_params_memory().put_bool("ManualUpdateInitiated", True)
+    subprocess.run(["pkill", "-SIGUSR1", "-f", "system.updated.updated"], check=True)
+  else:
+    if not _is_comma_three():
+      raise RuntimeError("DisablePowerDown is only supported on comma three hardware")
+    disable = kind == "disable_power_down"
+    _get_params_memory().put_bool("DisablePowerDown", disable)
+    Params().put_bool("DisablePowerDown", disable)
+
+
 def execute_device_actions(device_id):
-  actions = fetch_device_actions(device_id)
-  for action in actions:
-    if action.get("action") not in {"reboot", "check_update", "disable_power_down", "enable_power_down"}:
-      continue
-    if action.get("status") != "pending":
-      continue
+  actions = [a for a in fetch_device_actions(device_id)
+             if a.get("id") and a.get("action") in {"reboot", "check_update", "enable_power_down", "disable_power_down"}
+             and (a.get("status") == "pending" or (a.get("status") == "acknowledged" and a.get("claim_boot_id")))]
+  if not actions:
+    return False
+  directory = os.path.dirname(_resolve_error_log_state_path())
+  with open(os.path.join(directory, "action_receipts.lock"), "a") as lock:
+    try:
+      fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+      return False
+    return _execute_claims(device_id, actions, directory)
 
-    action_id = action.get("id")
-    if not action_id:
-      continue
 
-    metadata = action.get("metadata") or {}
-    reason = metadata.get("reason")
-
-    if not acknowledge_device_action(device_id, action_id, "acknowledged"):
-      continue
-
-    if action.get("action") == "reboot":
-      log_message = "🔄 Reboot requested via server command"
-      if reason:
-        log_message += f" (reason: {reason})"
-      log(log_message, "WARN")
-
-      try:
-        HARDWARE.reboot(reason=reason)
-        return True
-      except Exception as e:
-        capture_exception(e)
-        log(f"❌ Failed to execute reboot: {e}", "ERROR")
-        acknowledge_device_action(device_id, action_id, "failed", message=e)
-    elif action.get("action") == "check_update":
-      log("🔄 Update check requested via server command", "INFO")
-      try:
-        # Match UI behaviour: mark manual update requested and signal updater
-        _get_params_memory().put_bool("ManualUpdateInitiated", True)
-        # Align with UI behaviour: SIGUSR1 prompts updated to check for updates
-        status = os.system("pkill -SIGUSR1 -f system.updated.updated")
-        exit_code = status >> 8  # os.system returns exit status in the high byte
-        if exit_code == 1:
-          log("⚠️ Updater process not running (pkill matched nothing); update check may be skipped until updated starts.", "WARN")
-        elif exit_code != 0:
-          raise RuntimeError(f"pkill returned {exit_code}")
-        acknowledge_device_action(device_id, action_id, "completed")
-      except Exception as e:
-        capture_exception(e)
-        log(f"⚠️ Failed to signal updater: {e}", "WARN")
-        acknowledge_device_action(device_id, action_id, "failed", message=e)
-    elif action.get("action") == "disable_power_down":
-      log("Disable automatic shutdown requested via server command", "INFO")
-      try:
-        if not _is_comma_three():
-          raise RuntimeError("DisablePowerDown is only supported on comma three hardware")
-        _get_params_memory().put_bool("DisablePowerDown", True)
-        Params().put_bool("DisablePowerDown", True)  # persist for heartbeat / server visibility
-        acknowledge_device_action(device_id, action_id, "completed")
-        log("DisablePowerDown param set to True", "INFO")
-      except Exception as e:
-        capture_exception(e)
-        log(f"⚠️ Failed to disable automatic shutdown: {e}", "WARN")
-        acknowledge_device_action(device_id, action_id, "failed", message=e)
-    elif action.get("action") == "enable_power_down":
-      log("Re-enable automatic shutdown requested via server command", "INFO")
-      try:
-        if not _is_comma_three():
-          raise RuntimeError("DisablePowerDown is only supported on comma three hardware")
-        _get_params_memory().put_bool("DisablePowerDown", False)
-        Params().put_bool("DisablePowerDown", False)  # persist for heartbeat / server visibility
-        acknowledge_device_action(device_id, action_id, "completed")
-        log("DisablePowerDown param set to False", "INFO")
-      except Exception as e:
-        capture_exception(e)
-        log(f"⚠️ Failed to re-enable automatic shutdown: {e}", "WARN")
-        acknowledge_device_action(device_id, action_id, "failed", message=e)
+def _execute_claims(device_id, actions, directory):
+  boot = _boot_id()
+  with closing(sqlite3.connect(os.path.join(directory, "action_receipts.sqlite3"))) as db:
+    db.execute("""CREATE TABLE IF NOT EXISTS receipts
+               (id TEXT PRIMARY KEY, outcome TEXT, message TEXT, boot TEXT, attempted REAL)""")
+    for action in actions:
+      if not health.offroad():
+        break
+      action_id, kind = action["id"], action["action"]
+      previous = db.execute("SELECT outcome,message,boot,attempted FROM receipts WHERE id=?", (action_id,)).fetchone()
+      if kind == "reboot" and action.get("claim_boot_id") not in (None, boot):
+        outcome, message = "completed", None
+      elif previous and previous[0] in {"completed", "failed"}:
+        outcome, message = previous[:2]
+      else:
+        if previous and previous[2] == boot and time.monotonic() - previous[3] < 60:
+          return False  # Shutdown has been requested on this boot.
+        if not acknowledge_device_action(device_id, action_id, "acknowledged", boot_id=boot):
+          return False
+        if not health.offroad():
+          return False
+        if kind == "reboot":
+          with db:
+            db.execute("INSERT OR REPLACE INTO receipts VALUES(?,?,?,?,?)",
+                       (action_id, "rebooting", None, boot, time.monotonic()))
+        try:
+          log(f"Executing device action {kind} ({action_id})")
+          _apply_device_action(kind, (action.get("metadata") or {}).get("reason"))
+          if kind == "reboot":
+            return True
+          outcome, message = "completed", None
+        except Exception as error:
+          capture_exception(error)
+          outcome, message = "failed", str(error)[:512]
+        with db:
+          db.execute("INSERT OR REPLACE INTO receipts VALUES(?,?,?,?,?)",
+                     (action_id, outcome, message, boot, time.monotonic()))
+      if not acknowledge_device_action(device_id, action_id, outcome, message, boot_id=boot):
+        return False
+      with db:
+        db.execute("DELETE FROM receipts WHERE id=?", (action_id,))
+    # Clean receipts whose final acknowledgement reached GCS but its reply
+    # was lost. Keep all entries from this work snapshot available for retry.
+    active = {a["id"] for a in actions}
+    with db:
+      for (saved_id,) in db.execute("SELECT id FROM receipts").fetchall():
+        if saved_id not in active:
+          db.execute("DELETE FROM receipts WHERE id=?", (saved_id,))
   return False
 
 
@@ -880,6 +893,11 @@ def send_heartbeat(device_id, tunnel_status):
     "internet_up": internet_ok,
   }
 
+  try:
+    payload["boot_id"] = _boot_id()
+  except OSError:
+    pass
+
   pid = _read_tunnel_pid()
   if pid is not None:
     payload.setdefault("details", {})["pid"] = pid
@@ -1149,6 +1167,7 @@ def _main():
       log("⚠️ SSH key upload skipped or failed; continuing without remote key registration.", "WARN")
     _start_route_sender(device_id)
 
+    next_action_poll = 0.0
     last_ssh_time = time.monotonic()
     tunnel_state["status"] = get_current_tunnel_status()
     last_key_attempt = time.monotonic()
@@ -1177,8 +1196,13 @@ def _main():
 
       # Persistent recovery SSH may run without manager or onroad. Preserve
       # the legacy offroad restriction for reboot/update/power-policy actions.
-      if health.offroad():
-        execute_device_actions(device_id)
+      if now >= next_action_poll and health.offroad():
+        try:
+          execute_device_actions(device_id)
+        except (OSError, sqlite3.Error) as error:
+          capture_exception(error)
+          log(f"Device action receipt unavailable: {error}", "WARN")
+        next_action_poll = time.monotonic() + POLL_INTERVAL
 
       if (not key_uploaded) and (now - last_key_attempt >= 300):
         key_uploaded = ssh_key.send_ssh_key_if_needed()

@@ -98,7 +98,7 @@ def test_dns_fallback_upload_does_not_block_heartbeat(monkeypatch):
       errors.append(e)
 
   monkeypatch.setattr(socket, "getaddrinfo", resolver)
-  monkeypatch.setattr(h._requests, "request", request)
+  monkeypatch.setattr(h._requests.Session, "request", lambda self, *args, **kwargs: request(*args, **kwargs))
   monkeypatch.setattr(h, "DNS_FALLBACK_ENABLED", True)
   monkeypatch.setattr(h, "get_cached_ip", lambda host: "192.0.2.2" if threading.current_thread().name == "heartbeat" else "192.0.2.1")
   monkeypatch.setattr(h, "_mark_cached_ip_used", lambda host: None)
@@ -139,3 +139,42 @@ def test_nested_dns_override_restores_after_exception(monkeypatch):
     assert socket.getaddrinfo("api.example", 443) == "192.0.2.1"
   assert socket.getaddrinfo is resolver
 
+
+def test_polls_reuse_one_connection_per_thread(monkeypatch):
+  from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+  ports = []
+
+  class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def do_GET(self):
+      ports.append(self.client_address[1])
+      self.send_response(200)
+      self.send_header("Content-Length", "0")
+      self.end_headers()
+
+  monkeypatch.setattr(h, "maybe_refresh_cached_ip", lambda *args: None)
+  monkeypatch.setattr(h, "_mark_cached_ip_used", lambda *args: None)
+  with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+    serving = threading.Thread(target=server.serve_forever)
+    serving.start()
+
+    def poll():
+      try:
+        for _ in range(2):
+          h.http_get(f"http://127.0.0.1:{server.server_port}/poll", timeout=2).raise_for_status()
+      finally:
+        h._http_session().close()
+
+    try:
+      poll()
+      worker = threading.Thread(target=poll)
+      worker.start()
+      worker.join(5)
+      assert not worker.is_alive()
+    finally:
+      server.shutdown()
+      serving.join(5)
+  assert len(ports) == 4
+  assert ports[0] == ports[1] and ports[2] == ports[3] and ports[0] != ports[2]

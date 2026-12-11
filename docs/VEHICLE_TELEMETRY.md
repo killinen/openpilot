@@ -34,8 +34,10 @@ Collection reads settled rlogs offroad and stops when ONROAD begins. There are
 no CAN transmissions or firmware-updater dependencies. It waits 120 seconds
 after log modification, uploads at most 600 samples per batch, and saves pending
 payloads before sending them. Retries survive deletion of their source logs.
-The existing `teletyped_telemetry_state.json.gz` queue name and schema are retained
-for compatibility with the LS600h transport. Old queues remain readable.
+The worker imports the previous JSON or gzip queue into `teletyped_telemetry_state.sqlite3`
+on first use and retains the old file as a migration snapshot. Each acknowledgement
+commits its cursor and releases its compressed batch. Rejected batches remain available for diagnosis.
+
 
 ## TRQI schema 2
 

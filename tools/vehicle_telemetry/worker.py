@@ -4,14 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, datetime
-import gzip
-import json
 import os
 import time
 from typing import Any
 
+from openpilot.tools.vehicle_telemetry.telemetry_queue import database_path, open_queue
 from openpilot.tools.vehicle_telemetry.collectors import Collector, enabled_collectors
-from openpilot.tools.teletyped.helper import API_URL, PERSIST_ROOT, capture_exception, http_post, log
+from openpilot.tools.teletyped.helper import API_URL, PERSIST_ROOT, build_auth_headers, capture_exception, http_post, log
 from openpilot.tools.vehicle_telemetry.route_logs import DriveLogSet, _segment_number, discover_drive_logs
 
 
@@ -153,7 +152,7 @@ def _state_path() -> str:
     directories = (os.path.join(PERSIST_ROOT, "comma"), os.path.join(PERSIST_ROOT, "teletyped"), "/tmp/comma")
     for directory in directories:
       path = os.path.join(directory, "teletyped_telemetry_state.json.gz")
-      if os.path.isfile(path) or os.path.isfile(path[:-3]):
+      if os.path.isfile(database_path(path)) or os.path.isfile(path) or os.path.isfile(path[:-3]):
         _TELEMETRY_STATE_PATH = path
         return path
     for directory in directories:
@@ -172,33 +171,6 @@ def _state_path() -> str:
   return _TELEMETRY_STATE_PATH
 
 
-def _load_state() -> dict[str, Any]:
-  try:
-    path = _state_path()
-    if not os.path.exists(path) and path.endswith(".gz"):
-      path = path[:-3]  # Migrate a pre-compression queue without losing retries.
-    with open(path, "rb") as file:
-      raw = file.read()
-    state = json.loads(gzip.decompress(raw) if raw.startswith(b"\x1f\x8b") else raw)
-    if isinstance(state, dict) and state.get("version") == 1 and isinstance(state.get("jobs"), dict):
-      return state
-    raise ValueError("Invalid telemetry queue; preserving it for recovery")
-  except FileNotFoundError:
-    return {"version": 1, "jobs": {}}
-
-
-def _save_state(state: dict[str, Any]) -> None:
-  path = _state_path()
-  raw = json.dumps(state, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
-  with open(path + ".tmp", "wb") as file:
-    file.write(gzip.compress(raw, compresslevel=6, mtime=0))
-    file.flush()
-    os.fsync(file.fileno())
-  os.replace(path + ".tmp", path)
-  if path.endswith(".gz") and os.path.isfile(path[:-3]):
-    os.remove(path[:-3])
-
-
 def _job_key(drive_name: str, collector: Collector) -> str:
   return f"{collector.key}:{collector.schema_version}:{drive_name}"
 
@@ -214,43 +186,38 @@ def _needs_analysis(job: dict[str, Any], fingerprint: str) -> bool:
   return not 0 <= elapsed < TELEMETRY_RETRY_INTERVAL
 
 
-def _upload_pending(state: dict[str, Any], key: str, headers: dict[str, str]) -> None:
-  job = state["jobs"][key]
+def _upload_pending(queue, key, job, headers):
   try:
-    while job["next_batch"] < len(job["payloads"]):
+    if _is_onroad():
+      return
+    job["last_attempt_at"] = time.time()
+    with queue.db:
+      queue.save_job(key, job)
+    while job["next_batch"] < job["batch_count"]:
       if _is_onroad():
         return
-      job["last_attempt_at"] = time.time()
-      _save_state(state)
-      payload = job["payloads"][job["next_batch"]]
-      raw = json.dumps(payload, separators=(",", ":"), allow_nan=False).encode("utf-8")
+      # A backlog may outlast the device JWT; the helper renews it lazily.
+      batch_headers = {**headers, **build_auth_headers()} if "X-Device-JWT" in headers else headers
       response = http_post(
-        TELEMETRY_UPLOAD_PATH,
-        data=gzip.compress(raw, compresslevel=6, mtime=0),
-        headers={**headers, "Content-Type": "application/json", "Content-Encoding": "gzip"},
-        timeout=30,
+        TELEMETRY_UPLOAD_PATH, data=queue.batch(key, job),
+        headers={**batch_headers, "Content-Type": "application/json", "Content-Encoding": "gzip"}, timeout=30,
       )
-      # This endpoint only returns 409 for an identical stored batch.
-      if response.status_code == 422:
-        job.setdefault("rejected_batches", []).append(job["next_batch"])
-        log(f"Telemetry validation failed for {key} batch {job['next_batch']}", "WARN")
-      elif response.status_code != 409:
+      if response.status_code not in (409, 422):
         response.raise_for_status()
-      job["next_batch"] += 1
-      _save_state(state)
-    if rejected := job.get("rejected_batches"):
-      state["jobs"][key] = {
-        "fingerprint": job["fingerprint"], "status": "validation_failed",
-        "rejected_payloads": [job["payloads"][i] for i in rejected],
-      }
-      _save_state(state)
-      return
-    state["jobs"][key] = {"fingerprint": job["fingerprint"], "status": "uploaded"}
-    _save_state(state)
-    log(f"Uploaded vehicle telemetry: {key}")
+      rejected = response.status_code == 422
+      if rejected:
+        log(f"Telemetry validation failed for {key} batch {job['next_batch']}", "WARN")
+      queue.advance(key, job, rejected)
+    job["status"] = "validation_failed" if job.get("rejected_count") else "uploaded"
+    job.pop("last_error", None)
+    with queue.db:
+      queue.save_job(key, job)
+    if job["status"] == "uploaded":
+      log(f"Uploaded vehicle telemetry: {key}")
   except Exception as error:
     job["last_error"] = str(error)[:300]
-    _save_state(state)
+    with queue.db:
+      queue.save_job(key, job)
     capture_exception(error)
     log(f"Vehicle telemetry upload failed for {key}: {error}", "WARN")
 
@@ -259,17 +226,25 @@ def telemetry_step(device_id: str, headers: dict[str, str]) -> None:
   collectors = enabled_collectors()
   if not collectors or _is_onroad():
     return
-  state = _load_state()
+  try:
+    with open_queue(_state_path()) as queue:
+      _process_queue(queue, collectors, device_id, headers)
+  except BlockingIOError:
+    return  # Another worker owns this queue.
+
+
+def _process_queue(queue, collectors, device_id, headers):
+  jobs = queue.jobs()
   processed = 0
   enabled_keys = {collector.key for collector in collectors}
   # Retry durable payloads even if loggerd has since deleted their source files.
-  for key, job in list(state["jobs"].items()):
+  for key, job in list(jobs.items()):
     if key.split(":", 1)[0] not in enabled_keys or job.get("status") != "pending_upload":
       continue
     elapsed = time.time() - job.get("last_attempt_at", 0)
     if 0 <= elapsed < TELEMETRY_RETRY_INTERVAL:
       continue
-    _upload_pending(state, key, headers)
+    _upload_pending(queue, key, jobs[key], headers)
     processed += 1
     if processed >= TELEMETRY_MAX_PER_TICK or _is_onroad():
       return
@@ -281,7 +256,7 @@ def telemetry_step(device_id: str, headers: dict[str, str]) -> None:
       collector
       for collector in collectors
       if _needs_analysis(
-        state["jobs"].get(_job_key(drive.name, collector), {}),
+        jobs.get(_job_key(drive.name, collector), {}),
         drive.fingerprint,
       )
     ]
@@ -297,33 +272,36 @@ def telemetry_step(device_id: str, headers: dict[str, str]) -> None:
       current = next((item for item in discover_drive_logs(rlogs_only=True) if item.name == drive.name), None)
       if current is None or current.fingerprint != drive.fingerprint:
         continue
-      for collector in missing:
-        key = _job_key(drive.name, collector)
-        batches = [payload for payload in payloads if payload["collector"] == collector.key]
-        state["jobs"][key] = {
-          "fingerprint": drive.fingerprint,
-          "status": "pending_upload" if batches else "no_data",
-          **({"payloads": batches, "next_batch": 0} if batches else {}),
-        }
-      _save_state(state)
-      for collector in missing:
-        key = _job_key(drive.name, collector)
-        if state["jobs"][key]["status"] == "pending_upload":
-          _upload_pending(state, key, headers)
     except AnalysisInterrupted:
       return
     except Exception as error:
       capture_exception(error)
       # Retry analysis later rather than permanently losing a transient read failure.
       for collector in missing:
-        state["jobs"][_job_key(drive.name, collector)] = {
+        key = _job_key(drive.name, collector)
+        jobs[key] = {
           "fingerprint": drive.fingerprint,
           "status": "analysis_error",
           "last_attempt_at": time.time(),
           "last_error": str(error)[:300],
         }
-      _save_state(state)
+        with queue.db:
+          queue.save_job(key, jobs[key])
       log(f"Vehicle telemetry analysis failed for {drive.name}: {error}", "WARN")
+    else:
+      with queue.db:
+        for collector in missing:
+          key = _job_key(drive.name, collector)
+          batches = [payload for payload in payloads if payload["collector"] == collector.key]
+          jobs[key] = queue.replace_job(key, {
+            "fingerprint": drive.fingerprint,
+            "status": "pending_upload" if batches else "no_data",
+            **({"payloads": batches, "next_batch": 0} if batches else {}),
+          })
+      for collector in missing:
+        key = _job_key(drive.name, collector)
+        if jobs[key]["status"] == "pending_upload":
+          _upload_pending(queue, key, jobs[key], headers)
     processed += 1
     if processed >= TELEMETRY_MAX_PER_TICK:
       return

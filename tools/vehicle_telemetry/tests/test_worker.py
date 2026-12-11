@@ -145,11 +145,11 @@ def test_analysis_failure_has_backoff_and_retries(queue_setup, monkeypatch):
   telemetry.telemetry_step("DONGLE", {})
   telemetry.telemetry_step("DONGLE", {})
   assert len(attempts) == 1
-  assert next(iter(telemetry._load_state()["jobs"].values()))["status"] == "analysis_error"
+  assert next(iter(stored_jobs().values()))["status"] == "analysis_error"
   monkeypatch.setattr(telemetry.time, "time", lambda: 2000)
   telemetry.telemetry_step("DONGLE", {})
   assert len(attempts) == 2
-  assert next(iter(telemetry._load_state()["jobs"].values()))["status"] == "no_data"
+  assert next(iter(stored_jobs().values()))["status"] == "no_data"
 
 
 @pytest.fixture
@@ -185,8 +185,7 @@ def test_retry_survives_restart_deleted_logs_and_resumes_batches(queue_setup, mo
 
   monkeypatch.setattr(telemetry, "http_post", post)
   telemetry.telemetry_step("DONGLE", {})
-  state = telemetry._load_state()
-  job = next(iter(state["jobs"].values()))
+  job = next(iter(stored_jobs().values()))
   assert job["status"] == "pending_upload"
   assert job["next_batch"] == 1
   monkeypatch.setattr(telemetry, "discover_drive_logs", lambda **kw: [])
@@ -196,7 +195,7 @@ def test_retry_survives_restart_deleted_logs_and_resumes_batches(queue_setup, mo
   telemetry.telemetry_step("DONGLE", {})
   assert calls == [0, 1, 1]
   assert len(analyzed) == 1
-  assert next(iter(telemetry._load_state()["jobs"].values()))["status"] == "uploaded"
+  assert next(iter(stored_jobs().values()))["status"] == "uploaded"
 
 
 def test_onroad_and_disabled_collectors_do_not_read_logs(queue_setup, monkeypatch):
@@ -214,7 +213,7 @@ def test_changed_source_is_not_queued(queue_setup, monkeypatch):
   scans = iter([[queue_setup], []])
   monkeypatch.setattr(telemetry, "discover_drive_logs", lambda **kw: next(scans))
   telemetry.telemetry_step("DONGLE", {})
-  assert telemetry._load_state()["jobs"] == {}
+  assert stored_jobs() == {}
 
 
 def test_no_data_is_cached_and_fresh_logs_wait(queue_setup, monkeypatch):
@@ -227,7 +226,7 @@ def test_no_data_is_cached_and_fresh_logs_wait(queue_setup, monkeypatch):
   telemetry.telemetry_step("DONGLE", {})
   telemetry.telemetry_step("DONGLE", {})
   assert analyzed == [True]
-  assert next(iter(telemetry._load_state()["jobs"].values()))["status"] == "no_data"
+  assert next(iter(stored_jobs().values()))["status"] == "no_data"
 
 
 def test_companion_sampling_keeps_last_original_timestamp_per_absolute_second():
@@ -255,6 +254,11 @@ def test_coverage_only_segment_is_uploaded(monkeypatch):
   assert payloads[0]["data"]["coverage"][0]["last_ns"] == 160_000_000_000
 
 
+def stored_jobs():
+  with telemetry.open_queue(telemetry._state_path()) as queue:
+    return queue.jobs()
+
+
 def test_compressed_queue_migrates_plain_json_and_retries_v1(queue_setup, monkeypatch):
   path = str(queue_setup.paths[0]) + ".state.json.gz"
   monkeypatch.setattr(telemetry, "_TELEMETRY_STATE_PATH", path)
@@ -271,7 +275,7 @@ def test_compressed_queue_migrates_plain_json_and_retries_v1(queue_setup, monkey
   }
   with open(path[:-3], "w") as file:
     json.dump(old, file)
-  assert telemetry._load_state() == old
+  assert stored_jobs()["hrr_temperature:1:route"]["batch_count"] == 1
   monkeypatch.setattr(telemetry, "discover_drive_logs", lambda **kw: [])
   uploaded = []
   monkeypatch.setattr(
@@ -281,10 +285,8 @@ def test_compressed_queue_migrates_plain_json_and_retries_v1(queue_setup, monkey
   )
   telemetry.telemetry_step("DONGLE", {})
   assert uploaded[0]["schema_version"] == 1
-  assert telemetry._load_state()["jobs"]["hrr_temperature:1:route"]["status"] == "uploaded"
-  assert not os.path.exists(path[:-3])
-  with open(path, "rb") as file:
-    assert file.read(2) == b"\x1f\x8b"
+  assert stored_jobs()["hrr_temperature:1:route"]["status"] == "uploaded"
+  assert os.path.exists(path[:-3])  # Original queue retained as the migration snapshot.
 
 
 @pytest.mark.parametrize("raw", [b"broken", b"null", b"[]", b'{"version":1,"jobs":[]}'])
@@ -293,26 +295,48 @@ def test_corrupt_queue_is_preserved_instead_of_reset(queue_setup, raw):
   with open(path, "wb") as file:
     file.write(raw)
   with pytest.raises(ValueError):
-    telemetry._load_state()
+    stored_jobs()
   with open(path, "rb") as file:
     assert file.read() == raw
 
 
-def test_rejected_batch_is_retained_and_the_next_batch_uploads(monkeypatch):
-  state = {"jobs": {"route": {
-    "status": "pending_upload", "fingerprint": "revision", "next_batch": 0,
-    "payloads": [{"batch_index": 0}, {"batch_index": 1}],
-  }}}
+def test_rejected_batch_is_retained_and_the_next_batch_uploads(monkeypatch, tmp_path):
   uploaded = []
   def post(url, *, data, headers, timeout):
-    uploaded.append(data)
+    uploaded.append(json.loads(gzip.decompress(data)))
     return SimpleNamespace(status_code=422 if len(uploaded) == 1 else 201, raise_for_status=lambda: None)
+
   monkeypatch.setattr(telemetry, "http_post", post)
-  monkeypatch.setattr(telemetry, "_save_state", lambda value: None)
   monkeypatch.setattr(telemetry, "_is_onroad", lambda: False)
-  telemetry._upload_pending(state, "route", {})
+  path = str(tmp_path / "queue.json.gz")
+  with telemetry.open_queue(path) as queue:
+    with queue.db:
+      job = queue.replace_job("route", {"status": "pending_upload", "fingerprint": "revision",
+                                       "next_batch": 0, "payloads": [{"batch_index": 0}, {"batch_index": 1}]})
+    telemetry._upload_pending(queue, "route", job, {})
+  with telemetry.open_queue(path) as queue:
+    jobs = queue.jobs()
+    assert jobs["route"]["status"] == "validation_failed"
+    assert jobs["route"]["rejected_count"] == 1
+    assert "payloads" not in jobs["route"]
+    [(encoded, rejected)] = queue.db.execute("SELECT payload,rejected FROM batches")
+    assert rejected == 1 and json.loads(gzip.decompress(encoded)) == uploaded[0]
+    assert not telemetry._needs_analysis(jobs["route"], "revision")
   assert len(uploaded) == 2
-  job = state["jobs"]["route"]
-  assert job["rejected_payloads"] == [{"batch_index": 0}]
-  assert job["status"] == "validation_failed"
-  assert not telemetry._needs_analysis(job, "revision")
+
+
+def test_gzip_migration_preserves_cursor_and_previous_rejections(tmp_path):
+  path = tmp_path / "queue.json.gz"
+  batches = [{"batch_index": index} for index in range(3)]
+  old_job = {"status": "pending_upload", "fingerprint": "revision",
+             "payloads": batches, "next_batch": 2, "rejected_batches": [0]}
+  path.write_bytes(gzip.compress(json.dumps({"version": 1, "jobs": {"route": old_job}}).encode()))
+  with telemetry.open_queue(str(path)) as queue:
+    job = queue.jobs()["route"]
+    assert json.loads(gzip.decompress(queue.batch("route", job))) == batches[2]
+    assert job["rejected_count"] == 1
+    assert list(queue.db.execute("SELECT idx,rejected FROM batches ORDER BY idx")) == [(0, 1), (2, 0)]
+    queue.advance("route", job, False)
+  with telemetry.open_queue(str(path)) as queue:
+    assert queue.jobs()["route"]["next_batch"] == 3
+    assert list(queue.db.execute("SELECT idx,rejected FROM batches")) == [(0, 1)]
