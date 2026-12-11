@@ -110,9 +110,10 @@ create distinct immutable snapshots. HTTP 409 acknowledges an already stored
 batch. Schema 1 remains accepted by the server and readable by opDriveStats;
 its engine data is absent and coverage is estimated from HRR report intervals.
 
-Pending state is compressed in
-`/persist/comma/teletyped_telemetry_state.json.gz`. The previous plain JSON queue
-is migrated after a successful atomic write, including pending schema-1 jobs.
+Pending batches are stored once as gzip blobs in `teletyped_telemetry_state.sqlite3`
+beside the original queue. Startup imports existing plain or compressed JSON queues
+transactionally. The original file is retained as a migration snapshot. Each batch
+acknowledgement commits its cursor and releases its blob; HTTP 422 retains that blob for diagnosis.
 Malformed state is preserved for recovery. Uploads resume at the first
 unacknowledged batch after a restart, even if loggerd deleted their source logs.
 Requests send gzip JSON using `Content-Encoding: gzip`; the server accepts both
