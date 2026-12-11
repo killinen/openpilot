@@ -680,6 +680,20 @@ except ModuleNotFoundError:
   _requests = None
 
 
+_HTTP_CLIENT = threading.local()
+
+
+def _http_session():
+  session = getattr(_HTTP_CLIENT, "session", None)
+  if session is None:
+    session = _requests.Session()
+    _HTTP_CLIENT.session = session
+  # Calls historically carried only explicit authentication. Do not retain
+  # a cookie from a previous request made on the same thread.
+  session.cookies.clear()
+  return session
+
+
 def http_request(method: str, url: str, **kwargs):
   """
   requests.request() with a DNS fallback:
@@ -696,7 +710,7 @@ def http_request(method: str, url: str, **kwargs):
   port = parsed.port or (443 if scheme == "https" else 80)
 
   try:
-    resp = _requests.request(method, url, **kwargs)
+    resp = _http_session().request(method, url, **kwargs)
     if host:
       maybe_refresh_cached_ip(host, port)
       _mark_cached_ip_used(host)
@@ -713,7 +727,7 @@ def http_request(method: str, url: str, **kwargs):
     ensure_dns_config()
     log(f"DNS failed for {host}; retrying via cached IP {cached_ip}", "WARN")
     with _force_getaddrinfo(host, cached_ip):
-      resp = _requests.request(method, url, **kwargs)
+      resp = _http_session().request(method, url, **kwargs)
       _mark_cached_ip_used(host)
       return resp
 

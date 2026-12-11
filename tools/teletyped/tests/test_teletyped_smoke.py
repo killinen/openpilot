@@ -515,7 +515,7 @@ def test_ssh_backoff_keeps_device_actions_polling(monkeypatch, heartbeat_main):
       teletyped._running = False
 
   monkeypatch.setattr(teletyped.time, "monotonic", lambda: clock[0])
-  monkeypatch.setattr(teletyped.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + 10))
+  monkeypatch.setattr(teletyped.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
   monkeypatch.setattr(teletyped, "_run_heartbeats", lambda stop, *args: stop.wait(5))
   monkeypatch.setattr(teletyped, "reverse_ssh_step", ssh_step)
   monkeypatch.setattr(teletyped, "execute_device_actions", device_actions)
@@ -1126,3 +1126,36 @@ def test_route_archive_pipeline_overlaps_and_cleans_up(tmp_path, monkeypatch, re
   assert not list(scratch.iterdir()), "Temporary or prefetched archives were left behind"
   assert not list(realdata.glob("*/.teletyped-transfer-*.lock")), "Source locks were left behind"
   assert not any(thread.name.startswith("teletyped-zip") for thread in threading.enumerate())
+
+
+def test_actions_recover_lost_claim_and_completion_responses(monkeypatch, tmp_path):
+  from openpilot.tools.teletyped import teletyped as worker
+  actions = [{"id": "test", "action": "check_update", "status": "pending"}]
+  applied = []
+  replies = iter([False, True, False, True])
+  def ack(device, action_id, status, message=None, *, boot_id=None):
+    if status == "acknowledged":
+      actions[0].update(status=status, claim_boot_id=boot_id)
+    return next(replies)
+  monkeypatch.setattr(worker, "fetch_device_actions", lambda _: actions)
+  monkeypatch.setattr(worker, "_resolve_error_log_state_path", lambda: str(tmp_path / "state"))
+  monkeypatch.setattr(worker, "_apply_device_action", lambda kind, reason: applied.append(kind))
+  monkeypatch.setattr(worker, "acknowledge_device_action", ack)
+  monkeypatch.setattr(worker.health, "offroad", lambda: True)
+  for _ in range(3):
+    worker.execute_device_actions("test-device")
+  assert applied == ["check_update"]
+
+
+def test_reboot_reconciles_changed_boot_without_reexecuting(monkeypatch, tmp_path):
+  from openpilot.tools.teletyped import teletyped as worker
+  actions = [{"id": "test", "action": "reboot", "status": "acknowledged", "claim_boot_id": "old-boot"}]
+  reports = []
+  monkeypatch.setattr(worker, "fetch_device_actions", lambda _: actions)
+  monkeypatch.setattr(worker, "_resolve_error_log_state_path", lambda: str(tmp_path / "state"))
+  monkeypatch.setattr(worker, "_boot_id", lambda: "new-boot")
+  monkeypatch.setattr(worker, "_apply_device_action", lambda *_: pytest.fail("second reboot"))
+  monkeypatch.setattr(worker, "acknowledge_device_action", lambda device, aid, status, msg, boot_id: reports.append((status, boot_id)) or True)
+  monkeypatch.setattr(worker.health, "offroad", lambda: True)
+  worker.execute_device_actions("test-device")
+  assert reports == [("completed", "new-boot")]

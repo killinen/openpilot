@@ -1,3 +1,5 @@
+import json
+import gzip
 from types import SimpleNamespace
 
 from openpilot.tools.teletyped import collectors, telemetry
@@ -13,21 +15,43 @@ def test_empty_collector_registry_does_not_scan_logs(monkeypatch):
   telemetry.telemetry_step("device", {"X-Device-JWT": "token"})
 
 
-def test_rejected_batch_is_retained_and_the_next_batch_uploads(monkeypatch):
-  state = {"jobs": {"route": {
-    "status": "pending_upload", "fingerprint": "revision", "next_batch": 0,
-    "payloads": [{"batch_index": 0}, {"batch_index": 1}],
-  }}}
+def test_rejected_batch_is_retained_and_the_next_batch_uploads(monkeypatch, tmp_path):
   uploaded = []
   def post(url, *, data, headers, timeout):
-    uploaded.append(data)
+    uploaded.append(json.loads(gzip.decompress(data)))
     return SimpleNamespace(status_code=422 if len(uploaded) == 1 else 201, raise_for_status=lambda: None)
+
   monkeypatch.setattr(telemetry, "http_post", post)
-  monkeypatch.setattr(telemetry, "_save_state", lambda value: None)
   monkeypatch.setattr(telemetry, "_is_onroad", lambda: False)
-  telemetry._upload_pending(state, "route", {})
+  path = str(tmp_path / "queue.json.gz")
+  with telemetry.open_queue(path) as queue:
+    with queue.db:
+      job = queue.replace_job("route", {"status": "pending_upload", "fingerprint": "revision",
+                                       "next_batch": 0, "payloads": [{"batch_index": 0}, {"batch_index": 1}]})
+    telemetry._upload_pending(queue, "route", job, {})
+  with telemetry.open_queue(path) as queue:
+    jobs = queue.jobs()
+    assert jobs["route"]["status"] == "validation_failed"
+    assert jobs["route"]["rejected_count"] == 1
+    assert "payloads" not in jobs["route"]
+    [(encoded, rejected)] = queue.db.execute("SELECT payload,rejected FROM batches")
+    assert rejected == 1 and json.loads(gzip.decompress(encoded)) == uploaded[0]
+    assert not telemetry._needs_analysis(jobs["route"], "revision")
   assert len(uploaded) == 2
-  job = state["jobs"]["route"]
-  assert job["rejected_payloads"] == [{"batch_index": 0}]
-  assert job["status"] == "validation_failed"
-  assert not telemetry._needs_analysis(job, "revision")
+
+
+def test_gzip_migration_preserves_cursor_and_previous_rejections(tmp_path):
+  path = tmp_path / "queue.json.gz"
+  batches = [{"batch_index": index} for index in range(3)]
+  old_job = {"status": "pending_upload", "fingerprint": "revision",
+             "payloads": batches, "next_batch": 2, "rejected_batches": [0]}
+  path.write_bytes(gzip.compress(json.dumps({"version": 1, "jobs": {"route": old_job}}).encode()))
+  with telemetry.open_queue(str(path)) as queue:
+    job = queue.jobs()["route"]
+    assert json.loads(gzip.decompress(queue.batch("route", job))) == batches[2]
+    assert job["rejected_count"] == 1
+    assert list(queue.db.execute("SELECT idx,rejected FROM batches ORDER BY idx")) == [(0, 1), (2, 0)]
+    queue.advance("route", job, False)
+  with telemetry.open_queue(str(path)) as queue:
+    assert queue.jobs()["route"]["next_batch"] == 3
+    assert list(queue.db.execute("SELECT idx,rejected FROM batches")) == [(0, 1)]
