@@ -458,17 +458,20 @@ def send_archive(
   started, pending, announced = time.monotonic(), b"", False
   try:
     assert process.stdout is not None
-    while process.poll() is None:
-      if announced and completed():
+    while True:
+      # Once the tool has exited, drain what it wrote before exiting
+      # (its final error line or code) instead of dropping it.
+      running = process.poll() is None
+      if running and announced and completed():
         return  # Verified LAN receipt; stop the unused Wormhole offer.
-      if not permitted() or time.monotonic() - started > timeout:
+      if running and (not permitted() or time.monotonic() - started > timeout):
         raise ValueError("Transfer stopped because conditions changed or time limit was reached")
-      ready, _, _ = select.select([process.stdout], [], [], 1)
-      if not ready:
-        continue
-      block = os.read(process.stdout.fileno(), 65536)
+      ready, _, _ = select.select([process.stdout], [], [], 1 if running else 0)
+      block = os.read(process.stdout.fileno(), 65536) if ready else b""
       if not block:
-        continue
+        if running:
+          continue
+        break
       pending = (pending + block)[-65536:]
       match = re.search(rb"Wormhole code is:\s*([0-9]+-[a-z]+-[a-z]+)", pending)
       if match and not announced:
