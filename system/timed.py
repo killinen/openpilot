@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-import datetime
 import os
 import subprocess
 import time
@@ -8,7 +7,7 @@ from typing import NoReturn
 from timezonefinder import TimezoneFinder
 
 import cereal.messaging as messaging
-from openpilot.common.time import system_time_valid
+from openpilot.common.time import build_timestamp, system_time_valid
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.system.hardware import AGNOS
@@ -33,17 +32,37 @@ def set_timezone(timezone):
     cloudlog.exception(f"Error setting timezone to {timezone}")
 
 
-def set_time(new_time):
-  diff = datetime.datetime.now() - new_time
-  if diff < datetime.timedelta(seconds=10):
-    cloudlog.debug(f"Time diff too small: {diff}")
-    return
+class GpsClockRecovery:
+  """Bootstrap an invalid AGNOS clock only. Leave normal timekeeping to NTP."""
 
-  cloudlog.debug(f"Setting time to {new_time}")
-  try:
-    subprocess.run(f"TZ=UTC date -s '{new_time}'", shell=True, check=True)
-  except subprocess.CalledProcessError:
-    cloudlog.exception("timed.failed_setting_time")
+  def __init__(self, commit_date: str | None):
+    self.build_time = build_timestamp(commit_date)
+    self.samples: list[tuple[float, float]] = []
+
+  def update(self, gps_ms: int, mono: float, valid: bool) -> None:
+    gps = gps_ms / 1000
+    if (not AGNOS or not valid or system_time_valid() or self.build_time is None
+        or not self.build_time <= gps < self.build_time + 10 * 366 * 86400):
+      self.samples.clear()
+      return
+
+    # timed normally samples every 10 seconds. Reject frozen timestamps,
+    # jumps, and samples spanning a loss of GPS.
+    if self.samples:
+      last_gps, last_mono = self.samples[-1]
+      elapsed = mono - last_mono
+      if not 5 <= elapsed <= 15 or abs(gps - last_gps - elapsed) > 1:
+        self.samples.clear()
+    self.samples.append((gps, mono))
+    if len(self.samples) < 3:
+      return
+    self.samples.clear()
+    if system_time_valid() or gps - time.time() < 10:
+      return
+    try:
+      subprocess.run(["sudo", "-n", "/usr/bin/date", "-s", f"@{gps:.3f}"], check=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+      cloudlog.exception("timed.failed_setting_time")
 
 
 def main() -> NoReturn:
@@ -57,6 +76,7 @@ def main() -> NoReturn:
   """
 
   params = Params()
+  recovery = GpsClockRecovery(params.get("GitCommitDate", encoding="utf8"))
 
   # Restore timezone from param
   tz = params.get("Timezone", encoding='utf8')
@@ -76,13 +96,11 @@ def main() -> NoReturn:
     pm.send('clocks', msg)
 
     llk = sm['liveLocationKalman']
-    if not llk.gpsOK or (time.monotonic() - sm.logMonoTime['liveLocationKalman']/1e9) > 0.2:
+    mono = sm.logMonoTime['liveLocationKalman'] / 1e9
+    fresh = sm.updated['liveLocationKalman'] and llk.gpsOK and 0 <= time.monotonic() - mono <= 0.2
+    recovery.update(llk.unixTimestampMillis, mono, fresh and sm.valid['liveLocationKalman'])
+    if not fresh:
       continue
-
-    # set time
-    # TODO: account for unixTimesatmpMillis being a (usually short) time in the past
-    gps_time = datetime.datetime.fromtimestamp(llk.unixTimestampMillis / 1000.)
-    set_time(gps_time)
 
     # set timezone
     pos = llk.positionGeodetic.value

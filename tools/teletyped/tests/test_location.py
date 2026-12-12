@@ -133,7 +133,7 @@ def test_periodic_scan_is_bounded_and_param_fallback_has_unknown_age(setup):
   params.fallback = json.dumps({"latitude": 0, "longitude": 0})
   for index in range(5):
     path = logfile(index, age=60 + index)
-    messages[path] = [gps(has_fix=False)] if index < 4 else [gps(20)]
+    messages[path] = [gps(has_fix=False)] if index > 0 else [gps(20)]
   reporter.step("device_1", {})
   assert len(reads) == 3
   assert sent[-1][1]["json"] == {"latitude": 0, "longitude": 0, "source": "LastGPSPosition", "fix_time": None}
@@ -141,6 +141,46 @@ def test_periodic_scan_is_bounded_and_param_fallback_has_unknown_age(setup):
   reporter.step("device_1", {})
   assert len(reads) == 5
   assert sent[-1][1]["json"]["fix_time"] == FIX_TIME + 20
+
+
+def test_counter_and_segment_beat_file_clock_after_reset(setup, monkeypatch):
+  reporter, _, clock, sent, messages, reads, _ = setup
+
+  def add(label, seconds, mtime):
+    path = Path(reporter.root) / label / "qlog"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"test")
+    os.utime(path, (mtime, mtime))
+    messages[str(path)] = [gps(seconds)]
+    return str(path)
+
+  old = add("000006ff--0123456789--55", 1, FIX_TIME)
+  reporter.step("device_1", {})
+  add("00000700--0123456789--9", 2, 1700000010)
+  latest = add("00000700--0123456789--10", 3, 1700000000)
+  clock[0] += 61
+  monkeypatch.setattr(location, "system_time_valid", lambda: False)
+  reporter.step("device_1", {})
+  assert reads == [old]
+  monkeypatch.setattr(location, "system_time_valid", lambda: True)
+  reporter.step("device_1", {})
+  assert reads == [old, latest]
+  assert sent[-1][1]["json"]["fix_time"] == FIX_TIME + 3
+
+
+def test_read_only_cache_does_not_prevent_upload(setup, monkeypatch, tmp_path):
+  reporter, _, _, sent, messages, _, logfile = setup
+  monkeypatch.delenv("TELETYPED_STATE_DIR", raising=False)
+  monkeypatch.setattr(location, "_key_dir_candidates", lambda: ["/readonly", str(tmp_path)])
+  monkeypatch.setattr(location, "_is_writable_dir", lambda path: path == str(tmp_path))
+  assert Path(location.LocationReporter().path).parent == tmp_path
+  def denied():
+    raise PermissionError
+
+  monkeypatch.setattr(reporter, "_write_cache", denied)
+  messages[logfile()] = [gps()]
+  reporter.step("device_1", {})
+  assert sent[-1][1]["json"]["fix_time"] == FIX_TIME
 
 
 def test_off_switch_onroad_and_unsettled_logs_do_not_read(setup, monkeypatch):

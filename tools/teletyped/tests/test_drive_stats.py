@@ -232,6 +232,22 @@ def test_speed_buckets_track_time_distance_and_shutdown_correction() -> None:
   assert result["speed_buckets"]["highway"]["manual_shutdown_removed"] == 1
 
 
+@pytest.mark.parametrize("wall, fixes, expected", [
+  (1700000000, [10, 11, 12], 1760000000),
+  (1700000000, [10, 11], 1700000000),
+  (1700000000, [10, 11, 42], 1700000000),
+  (1759000000, [10, 11, 12], 1759000000),
+])
+def test_route_start_uses_consistent_gps_only_for_impossible_wall_time(wall, fixes, expected):
+  analyzer = drive_stats.DriveAnalyzer("00000489--d20ab4f43f", "DONGLE")
+  analyzer.process_segment([message("initData", 0, wallTimeNanos=wall * 10**9, gitCommitDate="'1750000000 2025-06-15'")])
+  analyzer.process_segment([
+    message("gpsLocation", 10 + i, hasFix=True, latitude=0, longitude=0, unixTimestampMillis=(1760000000 + dt) * 1000)
+    for i, dt in enumerate(fixes)
+  ])
+  assert analyzer.recorded_at == drive_stats.datetime.fromtimestamp(expected, drive_stats.UTC).isoformat()
+
+
 def test_upload_metadata_comes_from_route_messages() -> None:
   analyzer = drive_stats.DriveAnalyzer("00000489--d20ab4f43f", "DONGLE")
   analyzer.process_segment(

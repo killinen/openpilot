@@ -13,3 +13,11 @@ def min_date():
 
 def system_time_valid():
   return datetime.datetime.now() > min_date()
+
+
+def build_timestamp(commit_date: str | None) -> int | None:
+  # GitCommitDate is the quoted output of git show --format='%ct %ci'.
+  parts = (commit_date or "").strip("' ").split()
+  if parts and len(parts[0]) == 10 and parts[0].isascii() and parts[0].isdigit():
+    return int(parts[0])
+  return None

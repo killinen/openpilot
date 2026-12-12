@@ -13,8 +13,10 @@ import os
 import time
 from typing import Any
 
+from openpilot.common.time import build_timestamp
 from openpilot.tools.teletyped.helper import API_URL, PERSIST_ROOT, REALDATA_DIR, capture_exception, http_post, log
 from openpilot.tools.teletyped.label_utils import drive_base_name, is_drive_label
+from openpilot.tools.teletyped.location import fix_from_message
 from openpilot.tools.teletyped.profiles import SteeringStatsConfig, VehicleStatsProfile, select_vehicle_profile
 
 
@@ -181,6 +183,8 @@ class DriveAnalyzer:
     self.git_dirty: bool | None = None
     self.device_type: str | None = None
     self.recorded_at: str | None = None
+    self.start_mono_ns: int | None = None
+    self.start_estimates: list[float] = []
     self.openpilot_longitudinal: bool | None = None
     self.segment_count = 0
 
@@ -239,7 +243,7 @@ class DriveAnalyzer:
         elif mode != self.active_steering_mode:
           self.active_steering_mode = "unknown"
 
-  def _observe_init_data(self, init_data: Any) -> None:
+  def _observe_init_data(self, init_data: Any, mono_ns: int) -> None:
     self.version = str(getattr(init_data, "version", "")) or None
     self.git_branch = str(getattr(init_data, "gitBranch", "")) or None
     self.git_commit = str(getattr(init_data, "gitCommit", "")) or None
@@ -250,9 +254,30 @@ class DriveAnalyzer:
     wall_time_ns = int(getattr(init_data, "wallTimeNanos", 0))
     if wall_time_ns > 0 and self.recorded_at is None:
       self.recorded_at = datetime.fromtimestamp(wall_time_ns / 1e9, UTC).isoformat()
+      # Only repair a clock that predates the software recording the drive.
+      built = build_timestamp(self.git_commit_date)
+      if built and wall_time_ns / 1e9 < built - 86400:
+        self.start_mono_ns = mono_ns
     entries = getattr(getattr(init_data, "params", None), "entries", ())
     for entry in entries:
       self.route_params[str(getattr(entry, "key", ""))] = bytes(getattr(entry, "value", b""))
+
+  def _observe_gps_time(self, msg: Any, mono_ns: int) -> None:
+    if self.start_mono_ns is None or mono_ns < self.start_mono_ns:
+      return
+    fix = fix_from_message(msg)
+    built = build_timestamp(self.git_commit_date)
+    if not fix or not built:
+      return
+    start = fix["fix_time"] - (mono_ns - self.start_mono_ns) / 1e9
+    if start < built:
+      return
+    self.start_estimates.append(start)
+    if max(self.start_estimates) - min(self.start_estimates) > 1:
+      self.start_estimates = [start]
+    if len(self.start_estimates) == 3:
+      self.recorded_at = datetime.fromtimestamp(sorted(self.start_estimates)[1], UTC).isoformat()
+      self.start_mono_ns = None
 
   def _steering_config(self) -> SteeringStatsConfig:
     return self.profile.steering if self.profile is not None else SteeringStatsConfig()
@@ -334,7 +359,9 @@ class DriveAnalyzer:
       which = msg.which()
       now_ns = int(msg.logMonoTime)
       if which == "initData":
-        self._observe_init_data(msg.initData)
+        self._observe_init_data(msg.initData, now_ns)
+      elif self.start_mono_ns is not None and which in ("gpsLocation", "gpsLocationExternal"):
+        self._observe_gps_time(msg, now_ns)
       elif which == "carParams":
         self._set_vehicle(msg.carParams)
       elif which == "controlsState":

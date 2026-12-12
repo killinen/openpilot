@@ -8,8 +8,9 @@ import os
 import time
 from typing import Any
 
-from openpilot.tools.teletyped.helper import API_URL, PERSIST_ROOT, REALDATA_DIR, http_post, log
-from openpilot.tools.teletyped.label_utils import drive_base_name, is_drive_label
+from openpilot.common.time import system_time_valid
+from openpilot.tools.teletyped.helper import API_URL, REALDATA_DIR, _is_writable_dir, _key_dir_candidates, http_post, log
+from openpilot.tools.teletyped.label_utils import COUNTER_NONCE_LABEL_RE, TIMESTAMP_LABEL_RE, drive_base_name
 
 LOCATION_INTERVAL = 60
 LOCATION_SETTLE_SECONDS = 30
@@ -69,29 +70,35 @@ def location_log_paths(root: str) -> list[str]:
     return []
   for entry in os.listdir(root):
     directory = os.path.join(root, entry)
-    if not os.path.isdir(directory) or not is_drive_label(entry):
+    counter = COUNTER_NONCE_LABEL_RE.fullmatch(entry)
+    match = counter or TIMESTAMP_LABEL_RE.fullmatch(entry)
+    if not match or not os.path.isdir(directory):
       continue
+    # Logger counters survive a clock reset. Legacy timestamp names sort
+    # chronologically within the older format. Segment suffixes are decimal.
+    order = (int(counter["counter"], 16) if counter else -1, drive_base_name(entry), int(match["segment"] or 0))
     # qlogs contain GPS and are much cheaper to read than full CAN logs.
     paths = []
-    newest = 0
     for name in ("qlog", "qlog.bz2", "rlog", "rlog.bz2"):
       path = os.path.join(directory, name)
-      try:
-        stat = os.stat(path)
-      except OSError:
-        continue
       if os.path.isfile(path):
         paths.append(path)
-        newest = max(newest, stat.st_mtime_ns)
     if paths:
-      segments.append((newest, paths))
+      segments.append((order, paths))
   return [path for _, paths in sorted(segments, reverse=True) for path in paths]
+
+
+def _cache_path() -> str:
+  directory = os.environ.get("TELETYPED_STATE_DIR")
+  if not directory:
+    directory = next((base for base in _key_dir_candidates() if _is_writable_dir(base)), "/tmp/comma")
+  return os.path.join(directory, "teletyped_last_location.json")
 
 
 class LocationReporter:
   def __init__(self, root: str = REALDATA_DIR, state_path: str | None = None, *, params: Any = None, log_reader: Any = None):
     self.root = root
-    self.path = state_path or os.path.join(os.environ.get("TELETYPED_STATE_DIR", os.path.join(PERSIST_ROOT, "comma")), "teletyped_last_location.json")
+    self.path = state_path or _cache_path()
     self.params = params
     self.log_reader = log_reader
     self.device_id: str | None = None
@@ -122,10 +129,16 @@ class LocationReporter:
           self.fix = {**fix, **coordinates}
     except FileNotFoundError:
       pass
-    except (ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError):
       log("Last-location cache is invalid; preserving it and looking for a valid log fix", "WARN")
 
   def _save(self):
+    try:
+      self._write_cache()
+    except OSError:
+      log("Location cache unavailable; reporting the in-memory fix", "WARN")
+
+  def _write_cache(self):
     os.makedirs(os.path.dirname(self.path), exist_ok=True)
     temporary = self.path + ".tmp"
     raw = json.dumps({"version": 1, "device_id": self.device_id, "fix": self.fix}, allow_nan=False).encode()
@@ -204,6 +217,9 @@ class LocationReporter:
 
   def step(self, device_id: str, headers: dict[str, str]) -> None:
     if os.getenv("TELETYPED_LOCATION", "1").strip().lower() in {"0", "false", "no", "off"} or self._params().get_bool("IsOnroad"):
+      return
+    # Don't cache a negative scan while good GPS fixes look like future data.
+    if not system_time_valid():
       return
     now = time.monotonic()
     if now - self.last_poll < LOCATION_INTERVAL:
