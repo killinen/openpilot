@@ -105,11 +105,11 @@ def test_rejects_non_monotone_table():
 def test_shipped_calibration_loads_and_is_sane():
   cal = json.loads(CALIBRATION_PATH.read_text())
   m = I30LongitudinalMap(cal)
-  assert set(m.gears) <= {4, 5, 6}
+  assert set(m.gears) <= {3, 4, 5, 6}
   for ratio, _, k in m.gears.values():
-    assert k > 0 and 85 < ratio < 140
+    assert k > 0 and 85 < ratio < 180
   # Zero request at cruise needs some pedal; strong decel request gives none.
-  for v, g in ((14.0, 4), (20.0, 5), (25.0, 6)):
+  for v, g in ((10.0, 3), (14.0, 4), (20.0, 5), (25.0, 6)):
     if g not in m.gears:
       continue
     rpm = m.gears[g][0] * v

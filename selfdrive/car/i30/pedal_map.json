@@ -281,21 +281,20 @@
    "tol": 31.39,
    "k": 0.00011702164615516018,
    "controllable": false,
-   "note": "calibrated offline; clutch detection disengages outside gears 4-6"
+   "note": "calibrated offline; clutch detection disengages outside gears 3-6"
   },
   "2": {
    "ratio": 248.05,
    "tol": 10.33,
    "k": 0.00013992035677135245,
    "controllable": false,
-   "note": "calibrated offline; clutch detection disengages outside gears 4-6"
+   "note": "calibrated offline; clutch detection disengages outside gears 3-6"
   },
   "3": {
-   "ratio": 173.38,
-   "tol": 5.2,
+   "ratio": 173.4,
+   "tol": 10.4,
    "k": 0.00014944402018531055,
-   "controllable": false,
-   "note": "calibrated offline; clutch detection disengages outside gears 4-6"
+   "controllable": true
   },
   "4": {
    "ratio": 130.6,

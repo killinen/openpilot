@@ -227,11 +227,12 @@ open loop):
 - Because the speed error is the logged legacy one, this replay checks behaviour on real inputs,
   not outcomes.
 
-**Lower gears.** Gears 2 and 3 are calibrated physically from their measured ratio clusters, but
-are marked `controllable: false`. Their accuracy is lower (MAE 0.15–0.19), and more importantly
-the clutch logic in `carstate.py` treats any ratio outside the 4–6 windows as clutch pressed,
-which disengages. Enabling 2nd/3rd gear control would change disengagement behaviour and is a
-separate decision. Gear 1 (2 min of data) is exported for reference only.
+**Lower gears.** Gears 2 and 3 are calibrated physically from their measured ratio clusters. Their
+accuracy is lower (MAE 0.15–0.19). Since 2026-12-13 3rd gear is in `gear.py` (window 173.4 ± 13,
+scaled from 4th), so openpilot can engage in 3rd, and the map marks it `controllable: true` with the
+offline-fitted gain. That gain has not been driven or replay-validated in 3rd yet. Gear 2 stays
+`controllable: false`: the clutch logic treats any ratio outside the 3–6 windows as clutch pressed,
+which disengages. Gear 1 (2 min of data) is exported for reference only.
 
 ## Controller integration (`longcontrol.update_old_long`)
 

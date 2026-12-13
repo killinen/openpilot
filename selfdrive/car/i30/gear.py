@@ -3,6 +3,8 @@ from math import isfinite
 
 # Gear, engine RPM / vehicle speed (m/s), clutch-detection tolerance.
 I30_GEAR_RATIO_WINDOWS = (
+  # 3rd: measured cluster 173.38 (MAD 0.75); tolerance scaled from 4th by ratio (10 * 173.4 / 130.6).
+  (3, 173.4, 13.0),
   (4, 130.6, 10.0),
   (5, 105.7, 8.0),
   (6, 92.1, 6.0),

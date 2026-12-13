@@ -12,7 +12,7 @@ import load
 REPO = os.environ.get('I30_REPO', str(Path(__file__).resolve().parents[4]))
 SUPPORT_MIN = 30  # 10 Hz settled-pedal samples (bilinear weight) per knot
 MIN_SLOPE = 0.25  # % torque per % pedal: below this the inverse is ill-conditioned
-CONTROLLABLE = {4: (130.6, 10.0), 5: (105.7, 8.0), 6: (92.1, 6.0)}  # gear.py windows (clutch-release tolerance 0.8x below)
+CONTROLLABLE = {3: (173.4, 13.0), 4: (130.6, 10.0), 5: (105.7, 8.0), 6: (92.1, 6.0)}  # gear.py windows (clutch-release tolerance 0.8x below)
 RELEASE_TOL = 0.8
 KNEE = 2.0  # % torque
 
@@ -59,7 +59,7 @@ def main(out_path, model_path=None):
         tol=ratios[str(g)]['tol'],
         k=k,
         controllable=False,
-        note='calibrated offline; clutch detection disengages outside gears 4-6',
+        note='calibrated offline; clutch detection disengages outside gears 3-6',
       )
   try:
     commit = subprocess.check_output(['git', '-C', REPO, 'rev-parse', 'HEAD'], text=True).strip()
