@@ -10,7 +10,10 @@ It replays logged i30 drives through a model of:
 - the TRQI firmware torque map;
 - a fitted EPS and rack plant.
 
-The model's steering request is replayed from the log.
+The model's steering request is replayed from the log. An optional planner term (2026-12-13) corrects it
+for how far the simulated car strays from the logged car, using a heading gain of about 0.9/s fitted on
+10 h of logs (a pure-pursuit-like lane keeper with ~2 s lookahead). An angle-loop controller mode is also
+available for comparison.
 
 ## When to use it
 
@@ -28,10 +31,12 @@ helps one usually costs the other.
 ## When not to use it
 
 - **Absolute event counts.** Use it only to rank candidates against each other.
-- **Model, planner or curvature changes.** The model's request is replayed open loop, so it never
-  reacts to where the simulated car goes.
+- **Model, planner or curvature changes.** Even with the planner term, the model's reaction is a linear
+  approximation of a replayed request.
 - **Driver takeover, passthrough or driver-gate behaviour.** Use unit tests for these.
-- **Speeds outside about 40–70 km/h.**
+- **Speeds outside about 40–95 km/h.** The default plant is fitted at 40–70 km/h. For 70–95 km/h use the
+  extended plant (EPS map rows to 99 km/h, rack friction ×1.4 above 80 km/h; `speedext/README.md`).
+  Above 95 km/h it is rough.
 - **After an EPS, car or TRQI map change.** Refit the plant first (`refit_plant.py`).
 
 ## Decisions it informed
@@ -40,6 +45,13 @@ helps one usually costs the other.
 - **2026-11-17:** catch-up slew of 15 Ncm/frame when |request − applied| > 300 Ncm, gated off on
   driver input. In replay it cut ramp-lag episodes by 80–90% and p99.9 tracking error by 40%, for
   +1–3% twitch.
+- **2026-12-13:** near-zero slow slew in curves (`TrqiSteerLimitParams.NEAR_ZERO_*`): 2 Ncm/frame while
+  |applied| < 0.75 Nm and desired lateral accel > 0.5 m/s². Prompted by a hold-then-snap limit cycle in
+  a long curve (00000665 at 480 s). With the planner term at 40–95 km/h: big snaps −32%, straight twitch
+  and tracking unchanged, request lag +7%. Not yet confirmed on drives.
+- **2026-12-13:** angle control over TRQI was not adopted. Every angle-loop tuning traded calm against
+  tracking: soft gains tracked worse (+27% error, ~2.5× drift events), stiff gains hunted on the EPS
+  friction (up to 2× torque jitter). The limit is the EPS stick-slip, not the control variable.
 
 After any such change ships, confirm it on real drives by comparing the same roads before and after.
 Split by light (sun elevation) and rain: dark and rain alone make tracking worse by 9–40%.

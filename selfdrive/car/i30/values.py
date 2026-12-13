@@ -109,6 +109,20 @@ class TrqiSteerLimitParams:  # controls running @ 100hz
   # unwind keeps CATCHUP_DELTA. A precaution against fast highway torque build-up: on the
   # 2026-11-20 drive it changed 1 of 132 ordinary highway curve entries, by at most 0.18 Nm.
   CATCHUP_WINDUP_FADE_BP = [19.44, 25.0]
+  # Near-zero slow slew in curves: while the last applied command is within
+  # NEAR_ZERO_ZONE Ncm of zero and the desired lateral accel (curvature * v^2, low-passed
+  # like the torque controller's setpoint) exceeds NEAR_ZERO_MIN_LAT_ACCEL, both directions
+  # move NEAR_ZERO_DELTA per frame instead of the nominal 6. In long curves the wheel sticks
+  # while torque unwinds and then snaps back at near-zero torque, which the model answers,
+  # giving a 3-4 s limit cycle (00000665 at 480 s). Closed-loop sim at 40-95 km/h
+  # (2026-12-13): big snaps -32%, straight twitch and tracking unchanged. Catch-up keeps
+  # priority. Off during the engage ramp, lane changes and driver input, which the sim
+  # did not model.
+  NEAR_ZERO_DELTA = 2.0
+  NEAR_ZERO_ZONE = 75.0
+  NEAR_ZERO_MIN_LAT_ACCEL = 0.5  # m/s^2
+  NEAR_ZERO_SETPOINT_TAU = 0.05  # s, matches TRQI_SETPOINT_FILTER_TAU
+
   # Firmware CANCTR_SNR_PASSTHROUGH_ZERO_DIFF_MV.
   SNR_ZERO_DIFF_MV = -95.0
 

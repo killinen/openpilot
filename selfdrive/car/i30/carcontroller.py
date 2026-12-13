@@ -114,6 +114,25 @@ class CarController(CarControllerBase):
     self.trqi_lane_change_holdoff = 0
     self.trqi_lane_change_gated = False
     self.trqi_catchup_active = False
+    # Near-zero slow slew in curves (see TrqiSteerLimitParams.NEAR_ZERO_*).
+    self.trqi_setpoint_lp = 0.0
+    self.trqi_near_zero_active = False
+
+  def update_trqi_setpoint(self, lat_active, curvature, v_ego):
+    lat_accel = curvature * v_ego ** 2
+    if not lat_active:
+      self.trqi_setpoint_lp = lat_accel
+      return
+    k = (1.0 / SAMPLING_FREQ) / (TrqiSteerLimitParams.NEAR_ZERO_SETPOINT_TAU + 1.0 / SAMPLING_FREQ)
+    self.trqi_setpoint_lp += k * (lat_accel - self.trqi_setpoint_lp)
+
+  def trqi_near_zero_allowed(self):
+    if self.trqi_lat_active_frames < TrqiSteerLimitParams.CATCHUP_ENGAGE_FRAMES:
+      return False
+    if self.trqi_lane_change_holdoff > 0 or self.trqi_driver_holdoff > 0 or self.trqi_analog_holdoff > 0:
+      return False
+    return abs(self.last_trqi_tq) < TrqiSteerLimitParams.NEAR_ZERO_ZONE and \
+      abs(self.trqi_setpoint_lp) > TrqiSteerLimitParams.NEAR_ZERO_MIN_LAT_ACCEL
 
   def update_trqi_catchup_gate(self, lat_active, CS, lane_change=False):
     self.trqi_lat_active_frames = min(self.trqi_lat_active_frames + 1, TrqiSteerLimitParams.CATCHUP_ENGAGE_FRAMES) if lat_active else 0
@@ -172,6 +191,7 @@ class CarController(CarControllerBase):
 
       trqi_limit_flags = 0
       self.update_trqi_catchup_gate(CC.latActive, CS, CC.leftBlinker or CC.rightBlinker)
+      self.update_trqi_setpoint(CC.latActive, actuators.curvature, CS.out.vEgo)
       if CC.latActive:
         requested_trqi_tq = actuators.steer * TrqiSteerLimitParams.STEER_MAX
 
@@ -188,6 +208,11 @@ class CarController(CarControllerBase):
         if gap and self.trqi_catchup_allowed(CS.out.vEgo, windup=True):
           delta_up = interp(CS.out.vEgo, TrqiSteerLimitParams.CATCHUP_WINDUP_FADE_BP,
                             [TrqiSteerLimitParams.CATCHUP_DELTA, TrqiSteerLimitParams.STEER_DELTA_UP])
+        # Catch-up keeps priority; otherwise slow both directions near zero in curves.
+        self.trqi_near_zero_active = self.trqi_near_zero_allowed()
+        if self.trqi_near_zero_active:
+          delta_up = TrqiSteerLimitParams.NEAR_ZERO_DELTA if delta_up is None else delta_up
+          delta_down = TrqiSteerLimitParams.NEAR_ZERO_DELTA if delta_down is None else delta_down
         apply_trqi_tq, delta_up_limited, delta_down_limited, max_limited = apply_rate_limited_steering_limits_with_flags(
           filtered_trqi_tq, self.last_trqi_tq, TrqiSteerLimitParams, delta_up, delta_down
         )
@@ -223,6 +248,7 @@ class CarController(CarControllerBase):
         apply_trqi_tq = 0.0
         self.steer_rate_limited = False
         self.trqi_catchup_active = False
+        self.trqi_near_zero_active = False
 
       self.last_trqi_tq = apply_trqi_tq
       can_sends.append(i30can.create_trqi_torque_command(apply_trqi_tq, CC.latActive, self.trqi_counter, trqi_limit_flags))
