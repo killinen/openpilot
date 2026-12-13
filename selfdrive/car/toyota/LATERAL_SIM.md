@@ -56,7 +56,8 @@ small-correction gain was 0.70 in the sim vs 0.77 on the car.
 | Date | Change | Sim result, median of 9 plant fits, vs the previous setting | Commit |
 |---|---|---|---|
 | 2026-11-22 | Deadband map d0·tanh(out/0.3), d0 0 → 0.10 → 0 at 35/50/70/90 km/h | 50–70 km/h: slow error −15%, small-correction gain +0.09, torque rate +12%. Motorway unchanged | f4b77e807 |
-| 2026-11-27 | Ki 0.45 → 0.6 | Tracking error −2 to −4% at every speed, torque rate +1–4%. The map is confirmed: removing it gives +15% error at 50–70 km/h | this commit |
+| 2026-11-27 | Ki 0.45 → 0.6 | Tracking error −2 to −4% at every speed, torque rate +1–4%. The map is confirmed: removing it gives +15% error at 50–70 km/h | 54d265979 |
+| 2026-12-13 | Ki 0.6 → 0.75 | 151-drive refit: tracking error −3%, slow error −4 to −5% at every speed, torque rate +2–4% (+1–2% with the planner term). All 9 plants agree. Ki 0.9 doubles both, with no tipping point | this commit |
 
 Also tested on 2026-11-22 and not shipped:
 - **Removing the learned latAccelOffset:** looked worse at every speed. That result was invalid:
