@@ -13,10 +13,19 @@ what it has decided.
 - **Rack:** Coulomb friction, damping and speed-dependent aligning stiffness, with a disturbance
   bias for each window.
 - **Measurement:** the openpilot `VehicleModel`.
+- **Planner (optional, 2026-12-13):** the logged setpoint is corrected by how the model reacts to
+  tracking error: −0.9/s on the heading integral and +0.5/s² on its double integral of
+  (sim − log) lateral acceleration, τ 1.5 s, 200 ms delay, fitted on 6.8 h of driving (R² 0.53).
+  It is off by default.
 
 The plant was fitted on 21 drives (routes `000001c5`–`00000221`) and refit on 2026-11-27 on 28
 drives, which add 7 drives on the deadband map. On held-out routes it explains 92–95% of
 steering-angle variance. The two fits agree, so the car's steering has not changed.
+
+Refit on 2026-12-13 on 151 drives, with `00000247`–`000002c3` added: 12.5 h of clean engaged driving at
+30–140 km/h. Friction came out at 44.8 (it was 41.7), and assist and damping moved by under 10%.
+On held-out halves the new plants score 0.94–0.96, the same as the 28-drive plant on those halves
+(within 0.002). The old plant was already general; the extra data narrows the spread between variants.
 
 **Plant facts:**
 - The EPS gives almost no assist below about 30 column-torque units, about 0.1 HRR command.
@@ -31,6 +40,12 @@ Closed loop, sim vs log on 542 windows of 20 s:
 - Small-correction gain matches within about 0.05, except at 30–50 km/h.
 - RMS tracking error is 5–18% lower in the sim.
 - Curve lag is under-predicted.
+
+On 2026-12-13, against all 2,681 windows of the 151 drives, the sim's RMS error was 0.98 / 0.87 /
+0.90 / 0.92 / 1.00 of the logged value in the 30–50 … 110–140 km/h bands. Torque rate matched within
+2–4%, and curve lag below 70 km/h was still under-predicted (13% / 7% in the sim against 21% / 15% logged).
+The drives on the newest settings (offset 0 and unscaled roll, 5d3e97441) are not validated yet,
+because almost none of their engaged driving is above 30 km/h.
 
 Out of sample (2026-11-27): the 2026-11-22 plant had never seen the map drives (877 windows) and
 still matched them. RMS error was 0–10% low, torque rate within 2–4%, and the 50–70 km/h
@@ -57,6 +72,17 @@ Also tested on 2026-11-27 and not shipped:
 - **Map 0.10 held to 90 and faded by 110:** −11 to −14% at 70–110 km/h for +10–17% torque rate.
   That is a lower bound, in the band that had the 1.3 Hz limit cycle, and the motorway offset there
   is mostly the model's choice of line.
+
+Re-checked on 2026-12-13 against the car's current config (map 0.10, Ki 0.6, offset 0, unscaled roll),
+with the 9 old plants and the 9 new ones. Every result agrees to within 1 point, and turning on the
+planner term changes no verdict (it roughly halves differences in curve lag):
+- **No map:** +8 / +16 / +4% error at 30–50 / 50–70 / 70–90 km/h. The map is confirmed.
+- **Map 0.075:** slightly worse.
+- **Map 0.10 to 110:** −10 to −12% error at 70–110 km/h for +10–11% torque rate, a lower bound.
+- **Ki 0.75:** −2 to −3% for +2–4%. Ki 0.45 would be +3–4% worse.
+- **Kp 1.0, or friction 0.10:** −3 to −4% for +4–5%.
+- **Learned offset again:** neutral in steady driving.
+- **Scaled roll again:** +1–4% worse.
 
 ## Limits
 
