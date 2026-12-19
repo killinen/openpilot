@@ -237,7 +237,8 @@ class CarState(CarStateBase):
 
     # TODO: Find brake pressure
     ret.brake = 0
-    ret.brakePressed = cp.vl["EMS_DCT2"]['BRAKE_ACT'] == 2
+    # EMS2 reports a light press before EMS_DCT2 does, so either one counts. Panda does the same.
+    ret.brakePressed = cp.vl["EMS_DCT2"]['BRAKE_ACT'] == 2 or cp.vl["EMS2"]['BRAKE_ACT'] == 2
     ret.gas = cp.vl["EMS_DCT1"]['PV_AV_CAN']
     ret.gearShifter = GearShifter.reverse if reverse else GearShifter.drive  # Force D-gear otherwise because my car is manual
     ret.parkingBrake = self.park_brake

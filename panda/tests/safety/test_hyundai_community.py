@@ -105,6 +105,9 @@ class _I30MsgFactory:
     dat[7] = (chksum << 4) | (dat[7] & 0x0F)
     return common.make_msg(0, 0x081, 8, bytes(dat))
 
+  def msg_329(self, brake_act: int) -> libpanda_py.CANPacket:
+    return common.make_msg(0, 0x329, 8, bytes((0, 0, 0, 0, brake_act, 0, 0, 0)))
+
   def msg_165(self) -> libpanda_py.CANPacket:
     dat = bytearray(b"\x00" * 8)
     cnt = self._next("c165", 15)
@@ -439,7 +442,7 @@ class TestI30BackendSafety(common.PandaSafetyTestBase):
 
   def _common_rx(self, longitudinal: bool):
     for msg in (self.packer.msg_081(False), self.packer.msg_165(), self.packer.msg_1f1(False),
-                self.packer.msg_260(False, False, False), self.packer.msg_2b0()):
+                self.packer.msg_260(False, False, False), self.packer.msg_2b0(), self.packer.msg_329(1)):
       self.assertTrue(self._rx(msg))
     if longitudinal:
       self.assertTrue(self._rx(self.packer.msg_201(750)))
@@ -464,6 +467,72 @@ class TestI30BackendSafety(common.PandaSafetyTestBase):
           self.safety.safety_tick_current_safety_config()
           self.assertFalse(self.safety.get_controls_allowed())
           self.assertFalse(self.safety.safety_config_valid())
+
+  def test_either_brake_signal_disables_controls(self):
+    for trqi in (False, True):
+      for longitudinal in (False, True):
+        for ems_dct2, ems2 in ((False, 2), (True, 1), (True, 2)):
+          with self.subTest(trqi=trqi, longitudinal=longitudinal, ems_dct2=ems_dct2, ems2=ems2):
+            self._setup_mode(trqi, longitudinal)
+            self._rx(self.packer.msg_081(False))
+            self._rx(self.packer.msg_329(1))
+            self.safety.set_controls_allowed(True)
+            self._rx(self.packer.msg_081(False))
+            self._rx(self.packer.msg_329(1))
+            self.assertTrue(self.safety.get_controls_allowed())
+            self._rx(self.packer.msg_081(ems_dct2))
+            self._rx(self.packer.msg_329(ems2))
+            self.assertFalse(self.safety.get_controls_allowed())
+
+  def test_one_released_brake_signal_does_not_hide_the_other(self):
+    self._setup_mode(True, True)
+    self._rx(self.packer.msg_1f1(moving=True))
+    for pressed, released in ((self.packer.msg_329(2), lambda: self.packer.msg_081(False)),
+                              (self.packer.msg_081(True), lambda: self.packer.msg_329(1))):
+      self._rx(pressed)
+      for _ in range(5):
+        self.safety.set_controls_allowed(True)
+        self._rx(released())
+        self.assertFalse(self.safety.get_controls_allowed())
+      self._rx(self.packer.msg_081(False))
+      self._rx(self.packer.msg_329(1))
+      self.safety.set_controls_allowed(True)
+      self._rx(self.packer.msg_081(False))
+      self.assertTrue(self.safety.get_controls_allowed())
+
+  def test_light_press_blocks_active_torque(self):
+    self._setup_mode(True, True)
+    self.assertTrue(self._tx(self.packer.msg_232_trqi(0, False, False, counter=0)))
+    self.safety.set_controls_allowed(True)
+    self.assertTrue(self._tx(self.packer.msg_232_trqi(400, True, True, counter=1)))
+    self._rx(self.packer.msg_329(2))
+    self.assertFalse(self._tx(self.packer.msg_232_trqi(400, True, True, counter=2)))
+    self.assertTrue(self._tx(self.packer.msg_232_trqi(0, False, False, counter=2)))
+
+  def test_brake_signals_reset_with_the_mode(self):
+    self._setup_mode(True, True)
+    self._rx(self.packer.msg_329(2))
+    self._rx(self.packer.msg_081(True))
+    self._setup_mode(True, True)
+    self._rx(self.packer.msg_1f1(moving=True))
+    self.safety.set_controls_allowed(True)
+    self._rx(self.packer.msg_1f1(moving=True))
+    self.assertTrue(self.safety.get_controls_allowed())
+
+  def test_lost_ems2_disables_controls(self):
+    self._setup_mode(True, False)
+    self.safety.set_timer(1000000)
+    self._common_rx(False)
+    self._rx(self.packer.msg_241())
+    self.safety.safety_tick_current_safety_config()
+    self.assertTrue(self.safety.safety_config_valid())
+    self.safety.set_timer(2100001)
+    for msg in (self.packer.msg_081(False), self.packer.msg_165(), self.packer.msg_1f1(False),
+                self.packer.msg_260(False, False, False), self.packer.msg_2b0(), self.packer.msg_241()):
+      self._rx(msg)
+    self.safety.set_controls_allowed(True)
+    self.safety.safety_tick_current_safety_config()
+    self.assertFalse(self.safety.get_controls_allowed())
 
   def test_trqi_heartbeat_crc_and_counter(self):
     for longitudinal in (False, True):

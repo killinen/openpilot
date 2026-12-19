@@ -50,14 +50,17 @@ static bool i30_stock_cruise_main = false;
 static uint8_t i30_counter_pedal_last = 0xFFU;
 static uint8_t i30_counter_trqi_last = 0xFFU;
 static bool i30_gas_interceptor_detected = false;
+static bool i30_brake_ems_dct2 = false;
+static bool i30_brake_ems2 = false;
 
-// Shared vehicle messages: EMS_DCT2, VSM2, TCS5, EMS6, SAS1.
+// Shared vehicle messages: EMS_DCT2, VSM2, TCS5, EMS6, SAS1, EMS2.
 #define I30_COMMON_RX_CHECKS \
   {.msg = {{0x081, 0, 8, .check_checksum = true, .max_counter = 15U, .frequency = 83U}, { 0 }, { 0 }}}, \
   {.msg = {{0x165, 0, 8, .check_checksum = true, .max_counter = 15U, .frequency = 83U}, { 0 }, { 0 }}}, \
   {.msg = {{0x1F1, 0, 8, .check_checksum = false, .max_counter = 0U, .frequency = 50U}, { 0 }, { 0 }}}, \
   {.msg = {{0x260, 0, 8, .check_checksum = true, .max_counter = 3U, .frequency = 83U}, { 0 }, { 0 }}}, \
-  {.msg = {{0x2B0, 0, 5, .check_checksum = true, .max_counter = 15U, .frequency = 83U}, { 0 }, { 0 }}}
+  {.msg = {{0x2B0, 0, 5, .check_checksum = true, .max_counter = 15U, .frequency = 83U}, { 0 }, { 0 }}}, \
+  {.msg = {{0x329, 0, 8, .check_checksum = false, .max_counter = 0U, .frequency = 83U}, { 0 }, { 0 }}}
 #define I30_SSC_RX_CHECK(check_crc) \
   {.msg = {{0x22F, 1, 8, .check_checksum = (check_crc), .max_counter = 15U, .frequency = 100U}, { 0 }, { 0 }}}
 #define I30_TRQI_RX_CHECK \
@@ -314,8 +317,14 @@ static void i30_rx_hook(const CANPacket_t *to_push) {
     }
 
     if (addr == 0x081) {
-      brake_pressed = (GET_BYTE(to_push, 0) >> 7) != 0U;
+      i30_brake_ems_dct2 = (GET_BYTE(to_push, 0) >> 7) != 0U;
     }
+
+    // EMS2 reports a light press before EMS_DCT2 does, so either one counts
+    if (addr == 0x329) {
+      i30_brake_ems2 = GET_BIT(to_push, 33U);
+    }
+    brake_pressed = i30_brake_ems_dct2 || i30_brake_ems2;
 
     bool stock_ecu_detected = false;
 
@@ -451,6 +460,8 @@ static safety_config i30_init(uint16_t param) {
   i30_counter_pedal_last = 0xFFU;
   i30_counter_trqi_last = 0xFFU;
   i30_gas_interceptor_detected = false;
+  i30_brake_ems_dct2 = false;
+  i30_brake_ems2 = false;
 
   const bool trqi = GET_FLAG(param, I30_PARAM_TRQI);
   safety_config ret;
