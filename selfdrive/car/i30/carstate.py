@@ -50,6 +50,7 @@ class CarState(CarStateBase):
     self.trqi_limit = False
     self.trqi_host_command_limited = False
     self.trqi_mcu_temp_high = False
+    self.trqi_safety_latched = False
     self.trqi_snr_passthrough_requested = False
     self.trqi_snr_passthrough_pending = False
     self.trqi_snr_diff_mv = 0.0
@@ -152,6 +153,8 @@ class CarState(CarStateBase):
       self.trqi_non_immediate_disengage_pending = bool(cp_cam.vl["TRQI_FaultStatus"]["NonImmediate_Disengage_Pending"])
       self.trqi_limit = bool(cp_cam.vl["TRQI_FaultStatus"]["Any_TRQI_Limit"])
       self.trqi_host_command_limited = bool(cp_cam.vl["TRQI_FaultStatus"]["Host_Command_Limited"])
+      # Always 0 before TRQI firmware 0.2.11.
+      self.trqi_safety_latched = bool(cp_cam.vl["TRQI_SafetyStatus"]["Safety_Latched"])
       if bool(cp_cam.vl["TRQI_McuStatus"]["McuTemp_Valid"]):
         mcu_temp = cp_cam.vl["TRQI_McuStatus"]["Mcu_Temperature"]
         if mcu_temp >= TRQI_MCU_TEMP_WARN_ON:
@@ -177,6 +180,7 @@ class CarState(CarStateBase):
       self.trqi_limit = False
       self.trqi_host_command_limited = False
       self.trqi_mcu_temp_high = False
+      self.trqi_safety_latched = False
       self.trqi_snr_passthrough_requested = False
       self.trqi_snr_passthrough_pending = False
       self.trqi_snr_diff_mv = 0.0
@@ -266,6 +270,7 @@ class CarState(CarStateBase):
       messages.append(("TRQI_AdcStatus", 10))
       messages.append(("TRQI_IOStatus", 10))
       messages.append(("TRQI_FaultStatus", 10))
+      messages.append(("TRQI_SafetyStatus", 10))
       messages.append(("TRQI_McuStatus", 1))
       messages.append(("TRQI_VoltageStatus", 10))
     else:

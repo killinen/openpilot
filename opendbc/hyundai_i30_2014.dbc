@@ -740,6 +740,9 @@ BO_ 582 TRQI_SafetyStatus: 8 STM32G474_TRQI
  SG_ Brake_Disengage_Delay : 32|8@1+ (10,0) [0|2550] "ms" CAN_Host
  SG_ Brake_Disengage_Pending : 40|1@1+ (1,0) [0|1] "" CAN_Host
  SG_ Brake_Disengage_Forced : 41|1@1+ (1,0) [0|1] "" CAN_Host
+ SG_ Safety_Latched : 42|1@1+ (1,0) [0|1] "" CAN_Host
+ SG_ Active_Command_Refused : 43|1@1+ (1,0) [0|1] "" CAN_Host
+ SG_ Safety_Latch_Cause : 44|4@1+ (1,0) [0|15] "" CAN_Host
  SG_ SafetyStatus_Counter : 48|8@1+ (1,0) [0|255] "" CAN_Host
  SG_ SafetyStatus_Checksum : 56|8@1+ (1,0) [0|255] "" CAN_Host
 
@@ -895,14 +898,17 @@ CM_ SG_ 581 MCU_Reset_Cause "Latched reset cause captured at boot before reset f
 CM_ SG_ 581 Main_Loop_Max_Interval "Maximum scheduled main-loop interval in milliseconds since the previous successful 0x245 transmit, saturated at 255 ms.";
 CM_ SG_ 581 McuStatus_Counter "8-bit counter incremented on each successful 0x245 transmit.";
 CM_ SG_ 581 McuStatus_Checksum "8-bit CRC of the 0x245 message over id_lo, id_hi, and bytes0..6 using polynomial 0x07 and init 0x00.";
-CM_ SG_ 582 Brake_DCT2_Act "Raw BRAKE_ACT decoded from EMS_DCT2 0x081 bits6..7. Value 2 means brake pedal active.";
-CM_ SG_ 582 Brake_EMS2_Act "Raw BRAKE_ACT decoded from EMS2 0x329 bits32..33. Value 2 means brake pedal active.";
-CM_ SG_ 582 Brake_Active "Set only when both redundant brake signals are recent and both report BRAKE_ACT=2.";
+CM_ SG_ 582 Brake_DCT2_Act "Raw BRAKE_ACT decoded from EMS_DCT2 0x081 bits6..7. Value 2 means brake pedal active. Value 3 indicates invalid data or malformed DLC.";
+CM_ SG_ 582 Brake_EMS2_Act "Raw BRAKE_ACT decoded from EMS2 0x329 bits32..33. Value 2 means brake pedal active. Value 3 indicates invalid data or malformed DLC.";
+CM_ SG_ 582 Brake_Active "Set when either redundant brake signal is recent and reports BRAKE_ACT=2.";
 CM_ SG_ 582 Brake_Both_Recent "Set when both EMS_DCT2 and EMS2 brake signals have been received within the 250 ms freshness window.";
 CM_ SG_ 582 Brake_Mismatch "Set when both brake signals are recent but their raw BRAKE_ACT values do not match.";
 CM_ SG_ 582 Brake_Any_Recent "Set when either redundant brake signal is recent.";
 CM_ SG_ 582 Brake_Disengage_Pending "Set while brake is active and REL/RELE are still on during the firmware backup brake-disengage grace window.";
-CM_ SG_ 582 Brake_Disengage_Forced "Set when the firmware forced safe state because brake remained active and OP/host did not disengage within the configured delay. Clears when the brake signal becomes inactive or stale.";
+CM_ SG_ 582 Brake_Disengage_Forced "Set when the firmware forced safe state because brake remained active and OP/host did not disengage within the configured delay. Clears only when both brake signals are recent and report released (BRAKE_ACT=1).";
+CM_ SG_ 582 Safety_Latched "Set from reset, CANCTR entry or any local safety trip until neutral 0x232 commands run in sequence for 200 ms with both brake signals released and at most 50 ms old and no fault evidence. Active commands are refused while set.";
+CM_ SG_ 582 Active_Command_Refused "Set when an active command arrived while Safety_Latched was set. Also raises Immediate_Disengage_Error in 0x242. Clears on the next valid safe-state command.";
+CM_ SG_ 582 Safety_Latch_Cause "First cause of the current latch; 0 when not latched. DAC_LOCKOUT clears only on reset or a STAT to CANCTR transition.";
 CM_ SG_ 582 Brake_DCT2_Age "Age of the last valid EMS_DCT2 brake frame, saturated at 255 ms. Reports 255 before any valid EMS_DCT2 brake frame.";
 CM_ SG_ 582 Brake_EMS2_Age "Age of the last valid EMS2 brake frame, saturated at 255 ms. Reports 255 before any valid EMS2 brake frame.";
 CM_ SG_ 582 Brake_Pending_Elapsed "Elapsed time in the current brake-disengage grace window, saturated at 255 ms. Reports the configured delay after forced disengage.";
@@ -934,8 +940,9 @@ VAL_ 576 SNR_Passthrough_Requested 0 "OFF" 1 "ON";
 VAL_ 576 SNR_Passthrough_Active 0 "OFF" 1 "ON";
 VAL_ 576 SNR_Passthrough_Pending 0 "OFF" 1 "ON";
 VAL_ 581 MCU_Reset_Cause 0 "UNKNOWN" 1 "PIN" 2 "BOR" 3 "IWDG" 4 "WWDG" 5 "SOFTWARE" 6 "LOW_POWER" 7 "OTHER";
-VAL_ 582 Brake_DCT2_Act 0 "NOT_ACTIVE" 1 "RESERVED1" 2 "ACTIVE" 3 "RESERVED3";
-VAL_ 582 Brake_EMS2_Act 0 "NOT_ACTIVE" 1 "RESERVED1" 2 "ACTIVE" 3 "RESERVED3";
+VAL_ 582 Brake_DCT2_Act 0 "NOT_ACTIVE" 1 "RELEASED" 2 "ACTIVE" 3 "INVALID";
+VAL_ 582 Brake_EMS2_Act 0 "NOT_ACTIVE" 1 "RELEASED" 2 "ACTIVE" 3 "INVALID";
+VAL_ 582 Safety_Latch_Cause 0 "NONE" 1 "STARTUP" 2 "WATCHDOG" 3 "CAN_ERROR" 4 "BUS_OFF" 5 "REJECTED_COMMAND" 6 "DIAGNOSTIC" 7 "BRAKE" 8 "HIGH_TEMP" 9 "BRAKE_SIGNAL" 10 "DAC_LOCKOUT";
 VAL_ 1594 Active_Slot 0 "UNKNOWN" 1 "A" 2 "B";
 VAL_ 577 REL_State 0 "OFF" 1 "ON";
 VAL_ 577 RELE_State 0 "OFF" 1 "ON";

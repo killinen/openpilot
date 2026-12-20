@@ -983,6 +983,11 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
     ET.NO_ENTRY: NoEntryAlert("TRQI Steering Fault"),
   },
 
+  # TRQI safety latch. Entry only: a command refused while engaged raises trqiDisengageError.
+  EventName.trqiNotReady: {
+    ET.NO_ENTRY: NoEntryAlert("Steering Not Ready: Try Again"),
+  },
+
   EventName.trqiNonDisengageError: {
     ET.WARNING: Alert(
       "TRQI Steering Warning",

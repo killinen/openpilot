@@ -121,6 +121,7 @@ struct CarEvent @0x9b1657f34caf3ad3 {
     trqiNonDisengageError @123;
     trqiLimit @124;
     trqiMcuTempHigh @125;
+    trqiNotReady @126;
 
     radarCanErrorDEPRECATED @15;
     communityFeatureDisallowedDEPRECATED @62;

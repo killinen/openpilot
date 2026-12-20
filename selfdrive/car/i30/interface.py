@@ -129,6 +129,11 @@ class CarInterface(CarInterfaceBase):
       events.add(EventName.trqiDisengageError)
     elif self.CS.trqi_non_immediate_disengage_pending:
       events.add(EventName.trqiNonDisengageError)
+    # TRQI refuses steering until about 200 ms after a brake release or a trip. Only block entry:
+    # holding the steering command back until the latch clears would resume by itself after a trip.
+    # A pressed brake already blocks entry with its own alert.
+    if self.CS.trqi_safety_latched and not ret.brakePressed:
+      events.add(EventName.trqiNotReady)
     if self.CS.trqi_mcu_temp_high:
       events.add(EventName.trqiMcuTempHigh)
     if self.CS.trqi_limit:
