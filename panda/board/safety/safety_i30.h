@@ -11,6 +11,27 @@ const int I30_MAX_ACCEL = 200;  // 1/100 m/s2
 const int I30_MIN_ACCEL = -350; // 1/100 m/s2
 const int I30_TRQI_MAX_TORQUE_NCM = 1201;   // 1200 Ncm host window plus the existing 1 Ncm rounding tolerance
 
+// TRQI 0x232 torque in Ncm, limited against the driver like other torque-sensor cars.
+// The host may move 15 Ncm per 10 ms frame (catch-up slew); 16 allows for rounding.
+// Above the driver limit the command must fall by 30 Ncm per frame, inside the
+// firmware's 100 + 40 Ncm step check. The first 1 Nm of opposing driver torque is
+// free: the TRQI sensor reading rises up to about 0.5 Nm with EPS load alone.
+const SteeringLimits I30_TRQI_STEERING_LIMITS = {
+  .max_steer = I30_TRQI_MAX_TORQUE_NCM,
+  .max_rate_up = 16,
+  .max_rate_down = 30,
+  .max_rt_delta = 450,        // 16 Ncm for up to 28 frames in a 250 ms window
+  .max_rt_interval = 250000,
+  .driver_torque_allowance = 100,
+  .driver_torque_factor = 2,
+  .type = TorqueDriverLimited,
+};
+// Driver torque comes from the TRQI's own reading of the steering sensor, before
+// injection (0x243 SNR1/SNR2, 1.25 mV per bit). The EPS signal 0x165 cannot be
+// used: in TRQI mode it reports the board's output, not the driver.
+const int I30_TRQI_SNR_ZERO_DIFF_CENTI_MV = -9500;  // SNR1-SNR2 at rest on the i30
+const int I30_TRQI_SNR_CENTI_MV_PER_NCM = 342;      // 342 mV/Nm
+
 #define I30_GET_INTERCEPTOR(msg) (((GET_BYTE((msg), 0) << 8) + GET_BYTE((msg), 1) + (GET_BYTE((msg), 2) << 8) + GET_BYTE((msg), 3)) / 2U) // avg between 2 tracks
 
 // These are messages that will/can be sent to the busses
@@ -46,6 +67,7 @@ enum {
 const uint8_t I30_PREV_BUTTON_SAMPLES = 8;  // roughly 160 ms
 static uint8_t i30_last_button_interaction;  // button messages since the user pressed an enable button
 static bool i30_longitudinal = false;
+static bool i30_trqi = false;
 static bool i30_stock_cruise_main = false;
 static uint8_t i30_counter_pedal_last = 0xFFU;
 static uint8_t i30_counter_trqi_last = 0xFFU;
@@ -64,7 +86,8 @@ static bool i30_brake_ems2 = false;
 #define I30_SSC_RX_CHECK(check_crc) \
   {.msg = {{0x22F, 1, 8, .check_checksum = (check_crc), .max_counter = 15U, .frequency = 100U}, { 0 }, { 0 }}}
 #define I30_TRQI_RX_CHECK \
-  {.msg = {{0x241, 1, 8, .check_checksum = true, .max_counter = 15U, .frequency = 10U}, { 0 }, { 0 }}}
+  {.msg = {{0x241, 1, 8, .check_checksum = true, .max_counter = 15U, .frequency = 10U}, { 0 }, { 0 }}}, \
+  {.msg = {{0x243, 1, 8, .check_checksum = true, .max_counter = 255U, .frequency = 50U}, { 0 }, { 0 }}}
 #define I30_GAS_RX_CHECK \
   {.msg = {{0x201, 1, 6, .check_checksum = true, .max_counter = 15U, .frequency = 50U}, { 0 }, { 0 }}}
 
@@ -116,7 +139,7 @@ static uint8_t i30_compute_trqi_crc8(const CANPacket_t *to_push) {
     }
   }
 
-  const int data_length = (GET_ADDR(to_push) == 0x241U) ? 7 : 6;
+  const int data_length = ((GET_ADDR(to_push) == 0x241U) || (GET_ADDR(to_push) == 0x243U)) ? 7 : 6;
   for (int i = 0; i < data_length; i++) {
     crc ^= GET_BYTE(to_push, i);
     for (int j = 0; j < 8; j++) {
@@ -147,6 +170,8 @@ static uint8_t i30_get_counter(const CANPacket_t *to_push) {
     cnt = GET_BYTE(to_push, 5) & 0xFU;
   } else if (addr == 0x241U) {
     cnt = (GET_BYTE(to_push, 5) >> 4) & 0xFU;
+  } else if (addr == 0x243U) {
+    cnt = GET_BYTE(to_push, 6);
   } else if (addr == 0x201U) {
     cnt = GET_BYTE(to_push, 4) & 0xFU;
   } else if (addr == 0x260U) {
@@ -172,7 +197,7 @@ static uint32_t i30_get_checksum(const CANPacket_t *to_push) {
     chksum = GET_BYTE(to_push, 6);
   } else if (addr == 0x232U) {
     chksum = GET_BYTE(to_push, 6);
-  } else if (addr == 0x241U) {
+  } else if ((addr == 0x241U) || (addr == 0x243U)) {
     chksum = GET_BYTE(to_push, 7);
   } else if (addr == 0x22FU) {
     chksum = GET_BYTE(to_push, 0);
@@ -205,7 +230,7 @@ static uint32_t i30_compute_checksum(const CANPacket_t *to_push) {
     }
   } else if (addr == 0x201U) {
     chksum = i30_compute_pedal_crc(to_push);
-  } else if ((addr == 0x231U) || (addr == 0x232U) || (addr == 0x241U)) {
+  } else if ((addr == 0x231U) || (addr == 0x232U) || (addr == 0x241U) || (addr == 0x243U)) {
     chksum = i30_compute_trqi_crc8(to_push);
   } else if (addr == 0x22FU) {
     uint16_t ssc_chksum = (uint16_t)0x22FU;
@@ -244,9 +269,22 @@ static uint16_t i30_decode_raw12_low_word(uint8_t lo, uint8_t hi) {
   return (uint16_t)lo | (((uint16_t)hi & 0x0FU) << 8U);
 }
 
+// Signed driver torque in Ncm, in the 0x232 command's sign convention: positive SNR1-SNR2
+// is the direction a positive command drives.
+static int i30_trqi_driver_torque_ncm(const CANPacket_t *to_push) {
+  const int snr1_raw = (int)(GET_BYTES(to_push, 0, 4) & 0xFFFU);
+  const int snr2_raw = (int)((GET_BYTES(to_push, 0, 4) >> 12U) & 0xFFFU);
+  const int diff_centi_mv = ((snr1_raw - snr2_raw) * 125) - I30_TRQI_SNR_ZERO_DIFF_CENTI_MV;
+  return diff_centi_mv / I30_TRQI_SNR_CENTI_MV_PER_NCM;
+}
+
 static void i30_rx_hook(const CANPacket_t *to_push) {
   const int bus = GET_BUS(to_push);
   const int addr = GET_ADDR(to_push);
+
+  if (i30_trqi && (bus == 1) && (addr == 0x243)) {
+    update_sample(&torque_driver, i30_trqi_driver_torque_ncm(to_push));
+  }
 
   const bool bus0 = bus == 0;
   const bool bus1_interceptor = (bus == 1) && (addr == 0x201);
@@ -379,6 +417,9 @@ static bool i30_tx_hook(const CANPacket_t *to_send) {
     if (!controls_allowed && !neutral) {
       violation = true;
     }
+    if (steer_torque_cmd_checks(torque, (rel_cmd && rele_cmd) ? 1 : 0, I30_TRQI_STEERING_LIMITS)) {
+      violation = true;
+    }
 
     if (violation) {
       tx = false;
@@ -464,6 +505,7 @@ static safety_config i30_init(uint16_t param) {
   i30_brake_ems2 = false;
 
   const bool trqi = GET_FLAG(param, I30_PARAM_TRQI);
+  i30_trqi = trqi;
   safety_config ret;
   if (trqi && i30_longitudinal) {
     ret = BUILD_SAFETY_CFG(i30_trqi_long_rx_checks, I30_TRQI_LONG_TX_MSGS);

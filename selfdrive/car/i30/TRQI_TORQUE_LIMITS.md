@@ -96,3 +96,35 @@ limit changes. In a closed-loop replay of 1.7 h of drives after 1bc81708a, the
 catch-up slew cut ramp-lag episodes by 80-90% and p99.9 tracking error by 40%,
 for +1-3% wheel twitch.
 Rerun the offline simulator before changing these values; see `LATERAL_SIM.md`.
+
+## Driver torque and rate limits in Panda (2026-12-21)
+
+Before this, Panda bounded only the 0x232 magnitude. Other torque-sensor cars also get
+rate limits and a limit against the driver, which is what makes openpilot's steering
+override (pause, then resume) safe. `I30_TRQI_STEERING_LIMITS` now applies the generic
+`steer_torque_cmd_checks`, and the host applies the same rule last, in
+`apply_trqi_driver_torque_limits`, so Panda never has to block a frame. A blocked frame
+breaks the 0x232 counter chain and ends in a TRQI fault.
+
+- Rate up: 16 Ncm per frame (the 15 Ncm catch-up slew plus rounding). Unwinding toward
+  zero is not limited. Real-time limit: 450 Ncm per 250 ms.
+- Driver limit: toward the side the driver opposes, the command may not exceed
+  `1201 + (100 + driver) * 2` Ncm. The first 1 Nm is free, because the SNR reading
+  rises up to about 0.5 Nm with EPS load alone. 3 Nm of opposition caps the command at
+  about 800 Ncm, and about 7 Nm removes it. Above the cap the command falls 30 Ncm per
+  frame, inside the firmware's 100 + 40 Ncm step check.
+- Driver torque is the TRQI's own reading of the steering sensor before injection:
+  0x243 `SNR1_VIN - SNR2_VIN`, zeroed at -95 mV and scaled 342 mV/Nm, with the sign of
+  the 0x232 command. Panda now requires 0x243 (CRC-8, 8-bit counter) in TRQI mode.
+  `CR_Mdps_StrTq` cannot be used: in TRQI mode it reports the board's output, so it
+  cannot see the driver until passthrough has already taken over.
+
+The firmware's SNR passthrough still takes over at about 0.7 Nm after 150 ms. These
+limits are the upstream-style backstop: OP torque yields in proportion to driver effort
+from the first frames, and after a release it comes back from the reduced value at the
+normal slew, with catch-up held off for 1 s.
+
+The driver signal comes from the same board that injects torque, so it is not an
+independent check of the TRQI itself. Panda and host share the formula. A randomised
+replay of the host limiter against the Panda C code (346k frames, the host reading 0x243
+up to 80 ms late) produced no blocked frames. The values are not yet tuned on logs.

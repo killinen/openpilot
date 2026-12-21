@@ -28,6 +28,27 @@ def lowpass_filter(new_val, prev_val, alpha):
   return alpha * new_val + (1 - alpha) * prev_val
 
 
+def apply_trqi_driver_torque_limits(apply_tq, last_tq, driver_tq):
+  """Mirror of Panda's driver_limit_check for 0x232, in whole Ncm.
+
+  Torque toward the side the driver opposes is capped in proportion to the driver's
+  effort. Above the cap the command falls DRIVER_RATE_DOWN per frame, no faster than
+  Panda requires, so the firmware step check is not tripped either. Panda sees the
+  rounded values the host sends, so the check uses those. An unlimited command is
+  returned unchanged."""
+  P = TrqiSteerLimitParams
+  max_tq = int(P.MAX_STEERING_TQ)
+  sent_tq = int(round(apply_tq))
+  last_tq = int(round(last_tq))
+  driver_max = max(min(max_tq, max_tq + (P.DRIVER_ALLOWANCE + driver_tq) * P.DRIVER_FACTOR), 0)
+  driver_min = min(max(-max_tq, -max_tq + (-P.DRIVER_ALLOWANCE + driver_tq) * P.DRIVER_FACTOR), 0)
+  upper = max(last_tq - P.DRIVER_RATE_DOWN, driver_max)
+  lower = min(last_tq + P.DRIVER_RATE_DOWN, driver_min)
+  if lower <= sent_tq <= upper:
+    return apply_tq, False
+  return int(clip(sent_tq, lower, upper)), True
+
+
 # Shared first-order rate limiter used by both steering backends.
 def apply_rate_limited_steering_limits(apply_torque, apply_torque_last, LIMITS):
   if apply_torque_last > 0:
@@ -232,6 +253,11 @@ class CarController(CarControllerBase):
           elif abs(apply_trqi_tq) > abs(self.last_trqi_tq):
             max_limited |= abs(apply_trqi_tq - self.last_trqi_tq) > 1e-6
             apply_trqi_tq = self.last_trqi_tq
+
+        # Panda enforces the same driver limit, in whole Ncm, so this runs last.
+        apply_trqi_tq, driver_limited = apply_trqi_driver_torque_limits(
+          apply_trqi_tq, self.last_trqi_tq, getattr(CS, "trqi_driver_torque_ncm", 0))
+        max_limited |= driver_limited
 
         # True only when the applied step actually exceeded the nominal slew.
         self.trqi_catchup_active = abs(apply_trqi_tq - self.last_trqi_tq) > TrqiSteerLimitParams.STEER_DELTA_UP + 1e-6

@@ -70,6 +70,17 @@ def _i30_compute_checksum(addr: int, dat: bytes) -> int:
   return (16 - (chksum % 16)) % 16
 
 
+def _trqi_driver_ncm(raw_diff: int) -> int:
+  """Panda's 0x243 decode: SNR1-SNR2 counts (1.25 mV) to driver Ncm, truncated like C."""
+  n = raw_diff * 125 + 9500
+  q = abs(n) // 342
+  return q if n >= 0 else -q
+
+
+def _trqi_raw_diff_for(driver_ncm: int) -> int:
+  return next(d for d in range(-4000, 4001) if _trqi_driver_ncm(d) == driver_ncm)
+
+
 @dataclass
 class _I30Counters:
   # Default all counters to 0 so the first sent counter=1 is "correct" (expected last+1).
@@ -77,6 +88,7 @@ class _I30Counters:
   c165: int = 0
   c22f: int = 0
   c241: int = 0
+  c243: int = 0
   c201: int = 0
   c231: int = 0
   c232: int = 0
@@ -137,6 +149,15 @@ class _I30MsgFactory:
     dat[6] = 0xA5
     dat[7] = _crc8_trqi(0x241, dat[:7]) ^ (0xFF if corrupt_crc else 0)
     return common.make_msg(1, 0x241, 8, bytes(dat))
+
+  def msg_243(self, driver_ncm: int = 0, corrupt_crc: bool = False, counter: int | None = None) -> libpanda_py.CANPacket:
+    diff = _trqi_raw_diff_for(driver_ncm)
+    snr1, snr2 = 2000 + (diff - diff // 2), 2000 - diff // 2
+    packed = snr1 | (snr2 << 12) | (2000 << 24) | (2000 << 36)
+    dat = bytearray(packed.to_bytes(6, "little") + b"\x00\x00")
+    dat[6] = self._next("c243", 255) if counter is None else counter
+    dat[7] = _crc8_trqi(0x243, dat[:7]) ^ (0xFF if corrupt_crc else 0)
+    return common.make_msg(1, 0x243, 8, bytes(dat))
 
   def msg_1f1(self, moving: bool) -> libpanda_py.CANPacket:
     dat = bytearray(b"\x00" * 8)
@@ -238,7 +259,102 @@ class _I30MsgFactory:
     return common.make_msg(1, 0x232, 7, bytes(dat))
 
 
-class TestHyundaiCommunityI30Lateral(common.PandaSafetyTestBase):
+def _ramp_trqi(test, target: int, step: int = 16, neutral_first: bool = True) -> int:
+  """Neutral, then 0x232 steps of at most `step` Ncm every 10 ms. Returns the next counter."""
+  if neutral_first:
+    test.assertTrue(test._tx(test.packer.msg_232_trqi(torque=0, rel=False, rele=False, counter=0)))
+  test.safety.set_controls_allowed(1)
+  torque, counter, timer = 0, 1, 1000000
+  while torque != target:
+    torque = min(torque + step, target) if target > torque else max(torque - step, target)
+    timer += 10000
+    test.safety.set_timer(timer)
+    test.assertTrue(test._tx(test.packer.msg_232_trqi(torque=torque, rel=True, rele=True, counter=counter & 0x0F)), torque)
+    counter += 1
+  return counter & 0x0F
+
+
+class _I30TrqiTorqueLimitTests:
+  """Panda limits 0x232 against the driver and in rate, like other torque-sensor cars."""
+
+  def _driver(self, ncm: int, frames: int = 6):
+    for _ in range(frames):
+      self.assertTrue(self._rx(self.packer.msg_243(ncm)))
+
+  def _step(self, torque: int, counter: int) -> bool:
+    return self._tx(self.packer.msg_232_trqi(torque=torque, rel=True, rele=True, counter=counter & 0x0F))
+
+  def test_trqi_rate_up_limit(self):
+    for sign in (1, -1):
+      for step, allowed in ((16, True), (17, False)):
+        with self.subTest(sign=sign, step=step):
+          self.setUp()
+          counter = _ramp_trqi(self, sign * 400)
+          self.assertEqual(self._step(sign * (400 + step), counter), allowed)
+
+  def test_trqi_unwind_is_not_rate_limited(self):
+    counter = _ramp_trqi(self, 800)
+    self.assertTrue(self._step(0, counter))
+    self.assertTrue(self._step(-16, counter + 1))
+
+  def test_trqi_real_time_rate_limit(self):
+    self.assertTrue(self._tx(self.packer.msg_232_trqi(torque=0, rel=False, rele=False, counter=0)))
+    self.safety.set_controls_allowed(1)
+    self.safety.set_timer(1000000)
+    # The window starts at the first active frame, 16 Ncm: 448 Ncm more is allowed.
+    for i in range(1, 30):
+      self.assertTrue(self._step(16 * i, i), i)
+    self.assertFalse(self._step(16 * 30, 30))
+
+  def test_trqi_driver_opposing_limits_torque(self):
+    counter = _ramp_trqi(self, 800)
+    self._driver(-300)  # limit 1201 + (100 - 300) * 2 = 801
+    self.assertTrue(self._step(800, counter))
+    self._driver(-500)  # limit 401: above it, fall at least 30 Ncm per frame
+    self.assertFalse(self._step(771, counter + 1))
+
+  def test_trqi_driver_opposing_command_falls_at_rate_down(self):
+    counter = _ramp_trqi(self, 800)
+    self._driver(-500)
+    torque = 800
+    while torque > 401:
+      torque = max(torque - 30, 401)
+      self.assertTrue(self._step(torque, counter), torque)
+      counter += 1
+    self.assertFalse(self._step(torque + 1, counter))
+
+  def test_trqi_driver_opposing_negative_command(self):
+    counter = _ramp_trqi(self, -800)
+    self._driver(500)
+    self.assertFalse(self._step(-771, counter))
+    self.setUp()
+    counter = _ramp_trqi(self, -800)
+    self._driver(500)
+    self.assertTrue(self._step(-770, counter))
+
+  def test_trqi_driver_assisting_or_light_is_free(self):
+    for driver in (500, -100, 0):
+      with self.subTest(driver=driver):
+        self.setUp()
+        self._driver(driver)
+        counter = _ramp_trqi(self, 1200)
+        self.assertTrue(self._step(1201, counter))
+
+  def test_trqi_driver_torque_needs_a_valid_0x243(self):
+    counter = _ramp_trqi(self, 800)
+    for _ in range(6):
+      self.assertFalse(self._rx(self.packer.msg_243(-1000, corrupt_crc=True)))
+    # A bad frame revokes controls; it must not count as driver torque either.
+    self.safety.set_controls_allowed(1)
+    self.assertTrue(self._step(800, counter))
+
+  def test_trqi_driver_torque_decode(self):
+    self.assertEqual(_trqi_driver_ncm(-76), 0)   # SNR1-SNR2 = -95 mV at rest
+    self.assertEqual(_trqi_driver_ncm(-76 + 274), 100)  # +342 mV is 1 Nm
+    self.assertEqual(_trqi_driver_ncm(-76 - 274), -100)
+
+
+class TestHyundaiCommunityI30Lateral(_I30TrqiTorqueLimitTests, common.PandaSafetyTestBase):
   TX_MSGS = [(0x232, 1, 7)]
 
   def setUp(self):
@@ -281,38 +397,36 @@ class TestHyundaiCommunityI30Lateral(common.PandaSafetyTestBase):
                             (1200, True), (1201, True), (1202, False)]:
       with self.subTest(torque=torque):
         self.setUp()
-        self.assertTrue(self._tx(self.packer.msg_232_trqi(torque=0, rel=False, rele=False, counter=0)))
-        self.safety.set_controls_allowed(1)
-        self.assertEqual(self._tx(self.packer.msg_232_trqi(torque=torque, rel=True, rele=True, counter=1)), allowed)
+        counter = _ramp_trqi(self, 1200 if torque > 0 else -1200)
+        self.assertEqual(self._tx(self.packer.msg_232_trqi(torque=torque, rel=True, rele=True, counter=counter)), allowed)
 
   def test_trqi_torque_counter_crc_and_controls(self):
     neutral = self.packer.msg_232_trqi(torque=0, rel=False, rele=False, counter=0)
     self.assertTrue(self._tx(neutral))
 
-    self.safety.set_controls_allowed(1)
-    enabled = self.packer.msg_232_trqi(torque=400, rel=True, rele=True, counter=1)
-    self.assertTrue(self._tx(enabled))
+    counter = _ramp_trqi(self, 400, neutral_first=False)
+    nxt = counter & 0x0F
 
-    bad_counter = self.packer.msg_232_trqi(torque=400, rel=True, rele=True, counter=3)
+    bad_counter = self.packer.msg_232_trqi(torque=400, rel=True, rele=True, counter=(counter + 2) & 0x0F)
     self.assertFalse(self._tx(bad_counter))
 
-    bad_complement = self.packer.msg_232_trqi(torque=400, rel=True, rele=True, counter=2, torque_complement_raw=(400 & 0x0FFF))
+    bad_complement = self.packer.msg_232_trqi(torque=400, rel=True, rele=True, counter=nxt, torque_complement_raw=(400 & 0x0FFF))
     self.assertFalse(self._tx(bad_complement))
 
-    dat = bytearray(self.packer.msg_232_trqi(torque=400, rel=True, rele=True, counter=2).data)
+    dat = bytearray(self.packer.msg_232_trqi(torque=400, rel=True, rele=True, counter=nxt).data)
     dat[6] ^= 0xFF
     bad_crc = common.make_msg(1, 0x232, 7, bytes(dat))
     self.assertFalse(self._tx(bad_crc))
 
-    too_large = self.packer.msg_232_trqi(torque=1202, rel=True, rele=True, counter=2)
+    too_large = self.packer.msg_232_trqi(torque=1202, rel=True, rele=True, counter=nxt)
     self.assertFalse(self._tx(too_large))
 
     self.safety.set_controls_allowed(0)
-    blocked_no_controls = self.packer.msg_232_trqi(torque=400, rel=True, rele=True, counter=2)
+    blocked_no_controls = self.packer.msg_232_trqi(torque=400, rel=True, rele=True, counter=nxt)
     self.assertFalse(self._tx(blocked_no_controls))
 
 
-class TestHyundaiCommunityI30Longitudinal(common.PandaSafetyTestBase):
+class TestHyundaiCommunityI30Longitudinal(_I30TrqiTorqueLimitTests, common.PandaSafetyTestBase):
   TX_MSGS = [(0x200, 1, 6), (0x232, 1, 7)]
   I30_LONGITUDINAL_PARAM = 4
 
@@ -394,34 +508,32 @@ class TestHyundaiCommunityI30Longitudinal(common.PandaSafetyTestBase):
                             (1200, True), (1201, True), (1202, False)]:
       with self.subTest(torque=torque):
         self.setUp()
-        self.assertTrue(self._tx(self.packer.msg_232_trqi(torque=0, rel=False, rele=False, counter=0)))
-        self.safety.set_controls_allowed(1)
-        self.assertEqual(self._tx(self.packer.msg_232_trqi(torque=torque, rel=True, rele=True, counter=1)), allowed)
+        counter = _ramp_trqi(self, 1200 if torque > 0 else -1200)
+        self.assertEqual(self._tx(self.packer.msg_232_trqi(torque=torque, rel=True, rele=True, counter=counter)), allowed)
 
   def test_trqi_torque_counter_crc_and_controls(self):
     neutral = self.packer.msg_232_trqi(torque=0, rel=False, rele=False, counter=0)
     self.assertTrue(self._tx(neutral))
 
-    self.safety.set_controls_allowed(1)
-    enabled = self.packer.msg_232_trqi(torque=400, rel=True, rele=True, counter=1)
-    self.assertTrue(self._tx(enabled))
+    counter = _ramp_trqi(self, 400, neutral_first=False)
+    nxt = counter & 0x0F
 
-    bad_counter = self.packer.msg_232_trqi(torque=400, rel=True, rele=True, counter=3)
+    bad_counter = self.packer.msg_232_trqi(torque=400, rel=True, rele=True, counter=(counter + 2) & 0x0F)
     self.assertFalse(self._tx(bad_counter))
 
-    bad_complement = self.packer.msg_232_trqi(torque=400, rel=True, rele=True, counter=2, torque_complement_raw=(400 & 0x0FFF))
+    bad_complement = self.packer.msg_232_trqi(torque=400, rel=True, rele=True, counter=nxt, torque_complement_raw=(400 & 0x0FFF))
     self.assertFalse(self._tx(bad_complement))
 
-    dat = bytearray(self.packer.msg_232_trqi(torque=400, rel=True, rele=True, counter=2).data)
+    dat = bytearray(self.packer.msg_232_trqi(torque=400, rel=True, rele=True, counter=nxt).data)
     dat[6] ^= 0xFF
     bad_crc = common.make_msg(1, 0x232, 7, bytes(dat))
     self.assertFalse(self._tx(bad_crc))
 
-    too_large = self.packer.msg_232_trqi(torque=1202, rel=True, rele=True, counter=2)
+    too_large = self.packer.msg_232_trqi(torque=1202, rel=True, rele=True, counter=nxt)
     self.assertFalse(self._tx(too_large))
 
     self.safety.set_controls_allowed(0)
-    blocked_no_controls = self.packer.msg_232_trqi(torque=400, rel=True, rele=True, counter=2)
+    blocked_no_controls = self.packer.msg_232_trqi(torque=400, rel=True, rele=True, counter=nxt)
     self.assertFalse(self._tx(blocked_no_controls))
 
   def test_fwd_hook_blocks(self):
@@ -439,11 +551,14 @@ class TestI30BackendSafety(common.PandaSafetyTestBase):
     param = (Panda.FLAG_I30_TRQI if trqi else 0) | (Panda.FLAG_I30_LONGITUDINAL if longitudinal else 0)
     self.assertEqual(self.safety.set_safety_hooks(Panda.SAFETY_HYUNDAI_COMMUNITY, param), 0)
     self.safety.init_tests()
+    self.trqi = trqi
 
   def _common_rx(self, longitudinal: bool):
     for msg in (self.packer.msg_081(False), self.packer.msg_165(), self.packer.msg_1f1(False),
                 self.packer.msg_260(False, False, False), self.packer.msg_2b0(), self.packer.msg_329(1)):
       self.assertTrue(self._rx(msg))
+    if self.trqi:
+      self.assertTrue(self._rx(self.packer.msg_243()))
     if longitudinal:
       self.assertTrue(self._rx(self.packer.msg_201(750)))
 
@@ -504,9 +619,9 @@ class TestI30BackendSafety(common.PandaSafetyTestBase):
     self._setup_mode(True, True)
     self.assertTrue(self._tx(self.packer.msg_232_trqi(0, False, False, counter=0)))
     self.safety.set_controls_allowed(True)
-    self.assertTrue(self._tx(self.packer.msg_232_trqi(400, True, True, counter=1)))
+    self.assertTrue(self._tx(self.packer.msg_232_trqi(16, True, True, counter=1)))
     self._rx(self.packer.msg_329(2))
-    self.assertFalse(self._tx(self.packer.msg_232_trqi(400, True, True, counter=2)))
+    self.assertFalse(self._tx(self.packer.msg_232_trqi(16, True, True, counter=2)))
     self.assertTrue(self._tx(self.packer.msg_232_trqi(0, False, False, counter=2)))
 
   def test_brake_signals_reset_with_the_mode(self):
@@ -528,7 +643,8 @@ class TestI30BackendSafety(common.PandaSafetyTestBase):
     self.assertTrue(self.safety.safety_config_valid())
     self.safety.set_timer(2100001)
     for msg in (self.packer.msg_081(False), self.packer.msg_165(), self.packer.msg_1f1(False),
-                self.packer.msg_260(False, False, False), self.packer.msg_2b0(), self.packer.msg_241()):
+                self.packer.msg_260(False, False, False), self.packer.msg_2b0(), self.packer.msg_241(),
+                self.packer.msg_243()):
       self._rx(msg)
     self.safety.set_controls_allowed(True)
     self.safety.safety_tick_current_safety_config()
@@ -546,6 +662,29 @@ class TestI30BackendSafety(common.PandaSafetyTestBase):
         for _ in range(5):
           self._rx(self.packer.msg_241(counter=2))
         self.assertFalse(self.safety.get_controls_allowed())
+
+  def test_trqi_driver_torque_message_is_required(self):
+    self._setup_mode(True, False)
+    self.safety.set_timer(1000000)
+    for msg in (self.packer.msg_081(False), self.packer.msg_165(), self.packer.msg_1f1(False),
+                self.packer.msg_260(False, False, False), self.packer.msg_2b0(), self.packer.msg_329(1),
+                self.packer.msg_241()):
+      self.assertTrue(self._rx(msg))
+    self.assertFalse(self.safety.safety_config_valid())
+    self.assertTrue(self._rx(self.packer.msg_243()))
+    self.safety.safety_tick_current_safety_config()
+    self.assertTrue(self.safety.safety_config_valid())
+
+  def test_trqi_driver_torque_crc_and_counter(self):
+    self._setup_mode(True, False)
+    self.safety.set_controls_allowed(True)
+    self.assertFalse(self._rx(self.packer.msg_243(corrupt_crc=True)))
+    self.assertFalse(self.safety.get_controls_allowed())
+    self.assertTrue(self._rx(self.packer.msg_243()))
+    self.safety.set_controls_allowed(True)
+    for _ in range(5):
+      self._rx(self.packer.msg_243(counter=7))
+    self.assertFalse(self.safety.get_controls_allowed())
 
   def test_ssc_heartbeat_preserves_checksum_and_counter_checks(self):
     for longitudinal in (False, True):

@@ -125,6 +125,16 @@ class TrqiSteerLimitParams:  # controls running @ 100hz
 
   # Firmware CANCTR_SNR_PASSTHROUGH_ZERO_DIFF_MV.
   SNR_ZERO_DIFF_MV = -95.0
+  # SNR1-SNR2 per Nm of driver torque, from the firmware's torque-to-DAC fit.
+  SNR_MV_PER_NM = 342.0
+
+  # Driver torque limit, identical to Panda's I30_TRQI_STEERING_LIMITS (Ncm). The command
+  # may not exceed MAX_STEERING_TQ + (DRIVER_ALLOWANCE + driver) * DRIVER_FACTOR toward the
+  # side the driver opposes. Above that it falls DRIVER_RATE_DOWN per frame. The first
+  # 1 Nm is free: the SNR reading rises up to about 0.5 Nm with EPS load alone.
+  DRIVER_ALLOWANCE = 100
+  DRIVER_FACTOR = 2
+  DRIVER_RATE_DOWN = 30
 
   RELAY_ENABLED = 1
   RELAYE_ENABLED = 1

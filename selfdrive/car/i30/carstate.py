@@ -18,6 +18,21 @@ TRQI_MCU_TEMP_WARN_ON = 82.0
 TRQI_MCU_TEMP_WARN_OFF = 80.0
 
 
+def _trunc_div(n: int, d: int) -> int:
+  q = abs(n) // d
+  return q if n >= 0 else -q
+
+
+def trqi_driver_torque_ncm(snr1_v: float, snr2_v: float) -> int:
+  """Signed driver torque in 0x232 command sign, computed exactly as Panda does.
+
+  TRQI reads the steering sensor before injection, so this is the driver's own torque.
+  CR_Mdps_StrTq cannot serve: in TRQI mode it reports the board's output."""
+  raw_diff = round(snr1_v / 0.00125) - round(snr2_v / 0.00125)
+  zero_centi_mv = int(TrqiSteerLimitParams.SNR_ZERO_DIFF_MV * 100)
+  return _trunc_div(raw_diff * 125 - zero_centi_mv, int(TrqiSteerLimitParams.SNR_MV_PER_NM))
+
+
 class CarState(CarStateBase):
   def __init__(self, CP, FPCP):
     super().__init__(CP, FPCP)
@@ -54,6 +69,7 @@ class CarState(CarStateBase):
     self.trqi_snr_passthrough_requested = False
     self.trqi_snr_passthrough_pending = False
     self.trqi_snr_diff_mv = 0.0
+    self.trqi_driver_torque_ncm = 0
 
   def update(self, cp, cp_cam, frogpilot_toggles):
     return self.update_i30(cp, cp_cam)
@@ -170,6 +186,8 @@ class CarState(CarStateBase):
       # passthrough threshold (absolute value, mV).
       snr_diff_mv = (cp_cam.vl["TRQI_VoltageStatus"]["SNR1_VIN"] - cp_cam.vl["TRQI_VoltageStatus"]["SNR2_VIN"]) * 1000.0
       self.trqi_snr_diff_mv = abs(snr_diff_mv - TrqiSteerLimitParams.SNR_ZERO_DIFF_MV)
+      self.trqi_driver_torque_ncm = trqi_driver_torque_ncm(cp_cam.vl["TRQI_VoltageStatus"]["SNR1_VIN"],
+                                                           cp_cam.vl["TRQI_VoltageStatus"]["SNR2_VIN"])
       self.i30_angle_offset_needed = True
       self.i30_angle_aligned = False
       self.i30_ssc_angle_initialized = False
@@ -184,6 +202,7 @@ class CarState(CarStateBase):
       self.trqi_snr_passthrough_requested = False
       self.trqi_snr_passthrough_pending = False
       self.trqi_snr_diff_mv = 0.0
+      self.trqi_driver_torque_ncm = 0
       ret.steeringTorqueEps = cp_cam.vl["STEERING_STATUS"]['STEERING_TORQUE']
 
       ssc_can_valid = bool(getattr(cp_cam, "can_valid", False))
