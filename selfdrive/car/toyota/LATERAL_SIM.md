@@ -10,8 +10,9 @@ what it has decided.
 - **HRR carcontroller:** low-pass α 0.3, rate limits 8.2 / 12.2 Ncm per frame, ±800 Ncm.
 - **HRR firmware v0.1.1:** linear torque-sensor emulation in 0.1° steps, no filter.
 - **OEM EPS assist map:** fitted from `steeringTorque` and `steeringTorqueEps`.
-- **Rack:** Coulomb friction, damping and speed-dependent aligning stiffness, with a disturbance
-  bias for each window.
+- **Rack:** elastic (Dahl) friction, damping and speed-dependent aligning stiffness, with a disturbance
+  bias for each window. The delay from command to wheel is 70 ms (50-90 ms across the variants). Until
+  2026-12-22 this was pure Coulomb friction and 30 ms.
 - **Measurement:** the openpilot `VehicleModel`.
 - **Planner (optional, 2026-12-13):** the logged setpoint is corrected by how the model reacts to
   tracking error: −0.9/s on the heading integral and +0.5/s² on its double integral of
@@ -27,10 +28,16 @@ Refit on 2026-12-13 on 151 drives, with `00000247`–`000002c3` added: 12.5 h of
 On held-out halves the new plants score 0.94–0.96, the same as the 28-drive plant on those halves
 (within 0.002). The old plant was already general; the extra data narrows the spread between variants.
 
+Changed on 2026-12-22 after a check against 110 December segments that no plant was fitted on. The assist
+stage was right (correlation 0.99 with the logged EPS torque), but the rack was too sticky: at 1 Hz the wheel
+moved 58-66% as much per command as on the car. With elastic friction and the longer delay it is 93-102%, and
+squared wheel-angle error on those drives is 18-25% lower for all 9 variants. The new plant was fitted on 7
+November drives.
+
 **Plant facts:**
 - The EPS gives almost no assist below about 30 column-torque units, about 0.1 HRR command.
-- Rack friction is about 40–48 EPS units on top of that.
-- So from rest the wheel does not move until the command reaches about 0.2.
+- Rack friction is about 40–48 EPS units on top of that (57–68 in the elastic model, reached gradually).
+- So from rest the wheel only flexes slightly until the command reaches about 0.2.
 - Assist falls with speed.
 
 ## Validation
@@ -51,13 +58,17 @@ Out of sample (2026-11-27): the 2026-11-22 plant had never seen the map drives (
 still matched them. RMS error was 0–10% low, torque rate within 2–4%, and the 50–70 km/h
 small-correction gain was 0.70 in the sim vs 0.77 on the car.
 
+On 2026-12-22, new plant on the December drives (Ki 0.6, offset 0, unscaled roll): RMS error 5-13% low above
+50 km/h, no better than the old plant (110-140 km/h went from 0.99 to 0.95 of the logged value). Torque rate is
+within about 5%.
+
 ## Decisions
 
 | Date | Change | Sim result, median of 9 plant fits, vs the previous setting | Commit |
 |---|---|---|---|
 | 2026-11-22 | Deadband map d0·tanh(out/0.3), d0 0 → 0.10 → 0 at 35/50/70/90 km/h | 50–70 km/h: slow error −15%, small-correction gain +0.09, torque rate +12%. Motorway unchanged | f4b77e807 |
 | 2026-11-27 | Ki 0.45 → 0.6 | Tracking error −2 to −4% at every speed, torque rate +1–4%. The map is confirmed: removing it gives +15% error at 50–70 km/h | 54d265979 |
-| 2026-12-13 | Ki 0.6 → 0.75 | 151-drive refit: tracking error −3%, slow error −4 to −5% at every speed, torque rate +2–4% (+1–2% with the planner term). All 9 plants agree. Ki 0.9 doubles both, with no tipping point | this commit |
+| 2026-12-13 | Ki 0.6 → 0.75 | 151-drive refit: tracking error −3%, slow error −4 to −5% at every speed, torque rate +2–4% (+1–2% with the planner term). All 9 plants agree. Ki 0.9 doubles both, with no tipping point | 9374716f2 |
 
 Also tested on 2026-11-22 and not shipped:
 - **Removing the learned latAccelOffset:** looked worse at every speed. That result was invalid:
@@ -85,9 +96,15 @@ planner term changes no verdict (it roughly halves differences in curve lag):
 - **Learned offset again:** neutral in steady driving.
 - **Scaled roll again:** +1–4% worse.
 
+Re-checked on 2026-12-22 with the new plant: Ki 0.6, Ki 0.9, Kp 1.0, friction 0.15, no map, map to 110 and FF 1.45
+give the same error and torque-rate changes as the old plant, to about 1-2 points. Ki 0.75 vs 0.6 is -1.5 to
+-3% error for up to +2.6% torque rate.
+
 ## Limits
 
-- **Jitter at high torque:** the sim does not show the 1.3 Hz motorway limit cycle. An earlier
+- **Fast motion above 110 km/h:** at 1.4-3 Hz the simulated wheel responds about twice as much as the real one.
+- **Jitter at high torque:** the sim does not show the 1.3 Hz motorway limit cycle, with either plant. It probably
+  involves the driving model's reaction, which is only replayed from the logs. An earlier
   LS600h sim under-predicted the real torque-jitter rise from a friction change by 3–4 times, so
   treat a predicted jitter rise as a lower bound.
 - **Lane position:** the setpoint is open loop, so the sim can't predict lane position. Slow
