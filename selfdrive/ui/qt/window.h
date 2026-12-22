@@ -6,6 +6,7 @@
 #include "selfdrive/ui/qt/home.h"
 #include "selfdrive/ui/qt/offroad/onboarding.h"
 #include "selfdrive/ui/qt/offroad/settings.h"
+#include "selfdrive/ui/qt/startup_notice.h"
 
 class MainWindow : public QWidget {
   Q_OBJECT
@@ -22,6 +23,7 @@ private:
   HomeWindow *homeWindow;
   SettingsWindow *settingsWindow;
   OnboardingWindow *onboardingWindow;
+  StartupNotice *startupNotice;
 
   // FrogPilot variables
   Params params;

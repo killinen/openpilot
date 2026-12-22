@@ -33,8 +33,17 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
     main_layout->setCurrentWidget(onboardingWindow);
   }
 
+  startupNotice = new StartupNotice(this);
+  main_layout->addWidget(startupNotice);
+  QObject::connect(startupNotice, &StartupNotice::closed, this, &MainWindow::closeSettings);
+
   QObject::connect(uiState(), &UIState::offroadTransition, [=](bool offroad) {
     if (!offroad) {
+      closeSettings();
+      if (startupNotice->loadNext()) {
+        main_layout->setCurrentWidget(startupNotice);
+      }
+    } else if (main_layout->currentWidget() == startupNotice) {
       closeSettings();
     }
   });
