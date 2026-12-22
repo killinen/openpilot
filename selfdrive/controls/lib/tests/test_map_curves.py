@@ -232,10 +232,12 @@ def test_i30_uses_its_own_coasting(module, monkeypatch):
   curves = make_curves(module, "i30")
   assert curves.coast_accel == module.DEFAULT_COAST_ACCEL
   unknown = update(curves).speed
-  sixth = update(curves, rpm=20. * 92.1).speed
-  assert -0.5 < curves.coast_accel < -0.3
-  assert sixth > unknown + 1.                           # it can lift off later
-  assert update(curves).speed == pytest.approx(sixth, rel=1e-2)  # gear change: keeps the last value
+  fourth = update(curves, rpm=20. * 130.6).speed
+  assert -0.6 < curves.coast_accel < -0.45
+  slowing = 0.3 * -curves.coast_accel
+  assert fourth == pytest.approx((2.0 / curves.curvature + 2 * slowing * (curves.distance - 20. * 0.75))**0.5, rel=1e-3)
+  assert fourth > unknown + 0.3                         # it can lift off later
+  assert update(curves).speed == pytest.approx(fourth, rel=1e-2)  # gear change: keeps the last value
 
 
 def drive_straight(module, curves, length, v_ego=20., start=0., **kwargs):

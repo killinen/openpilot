@@ -35,7 +35,8 @@ ROAD_SPACING = 10.         # m
 MAP_TIMEOUT = 3.           # s without a new map message
 
 # Slowing for the curve
-COAST_FRACTION = 0.8       # plan with this share of what the car really loses when coasting
+# Plan with this share of what the car loses when coasting now: further on it may lose less, mostly because of the slope.
+COAST_FRACTION = 0.3
 COAST_DECEL_LIMITS = (0.12, 0.8)  # m/s^2
 DEFAULT_COAST_ACCEL = -0.15       # m/s^2, until the car's own coasting ability is known
 MAX_SET_SPEED = 95 * CV.KPH_TO_MS  # curves this fast are rare, map kinks are not
