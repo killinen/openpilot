@@ -2592,6 +2592,22 @@
         <source>&lt;b&gt;The learned lateral acceleration from collected driving data.&lt;/b&gt; Use this as a reference when setting the target lateral acceleration.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Map Curves</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Also slow down for curves on the map&lt;/b&gt;, which are known before the camera sees them. The map can only lower the speed. Requires downloaded maps and a GPS fix.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Slower When Freezing</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Take curves with up to 15% less lateral acceleration when it is freezing.&lt;/b&gt; Starts at 3 °C and is full at 0 °C. Requires a car that reports the outside temperature.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>FrogPilotManageControl</name>

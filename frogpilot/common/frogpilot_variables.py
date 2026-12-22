@@ -115,6 +115,8 @@ HD_PATH = Path("/cache/use_HD")
 KONIK_LOGS_PATH = Path("/data/media/0/realdata_konik")
 KONIK_PATH = Path("/cache/use_konik")
 
+CURVE_MEMORY_PATH = Path("/data/curve_memory.bin")
+
 MAPD_PATH = Path("/data/media/0/osm/mapd")
 MAPS_PATH = Path("/data/media/0/osm/offline")
 PREVIOUS_MAPS_PATH = Path("/data/media/0/osm/offline_previous")
@@ -285,7 +287,9 @@ frogpilot_default_params: list[tuple[str, str | bytes, int, str]] = [
   ("ConditionalExperimental", "1", 1, "0"),
   ("CurvatureData", "", 2, ""),
   ("CurveSpeedController", "1", 1, "0"),
+  ("CurveSpeedFreezing", "0", 2, "0"),
   ("CurveSpeedLateralAcceleration", str(DEFAULT_LATERAL_ACCELERATION), 2, str(DEFAULT_LATERAL_ACCELERATION)),
+  ("CurveSpeedMap", "0", 2, "0"),
   ("CustomAlerts", "0", 0, "0"),
   ("CustomColors", "frog", 0, "stock"),
   ("CustomCruise", "1", 2, "1"),
@@ -794,6 +798,8 @@ class FrogPilotVariables:
       float(np.clip(params.get_float("CurveSpeedLateralAcceleration"), 1.0, 3.5))
       if toggle.curve_speed_controller and tuning_level >= level["CurveSpeedLateralAcceleration"] else default.get_float("CurveSpeedLateralAcceleration")
     )
+    toggle.curve_speed_freezing = toggle.curve_speed_controller and (params.get_bool("CurveSpeedFreezing") if tuning_level >= level["CurveSpeedFreezing"] else default.get_bool("CurveSpeedFreezing"))
+    toggle.curve_speed_map = toggle.curve_speed_controller and (params.get_bool("CurveSpeedMap") if tuning_level >= level["CurveSpeedMap"] else default.get_bool("CurveSpeedMap"))
     toggle.csc_status = toggle.curve_speed_controller and (params.get_bool("ShowCSCStatus") if tuning_level >= level["ShowCSCStatus"] else default.get_bool("ShowCSCStatus")) or toggle.debug_mode
 
     toggle.custom_alerts = params.get_bool("CustomAlerts") if tuning_level >= level["CustomAlerts"] else default.get_bool("CustomAlerts")

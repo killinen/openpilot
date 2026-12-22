@@ -18,6 +18,7 @@ from openpilot.frogpilot.controls.lib.frogpilot_acceleration import FrogPilotAcc
 from openpilot.frogpilot.controls.lib.frogpilot_events import FrogPilotEvents
 from openpilot.frogpilot.controls.lib.frogpilot_following import FrogPilotFollowing
 from openpilot.frogpilot.controls.lib.frogpilot_vcruise import FrogPilotVCruise
+from openpilot.frogpilot.controls.lib.map_curves import MapCurves
 from openpilot.frogpilot.controls.lib.weather_checker import WeatherChecker
 
 class FrogPilotPlanner:
@@ -31,6 +32,8 @@ class FrogPilotPlanner:
 
     with car.CarParams.from_bytes(params.get("CarParams", block=True)) as msg:
       self.CP = msg
+
+    self.map_curves = MapCurves(self.CP)
 
     self.tracking_lead_filter = FirstOrderFilter(0, 0.5, DT_MDL)
 
@@ -162,6 +165,12 @@ class FrogPilotPlanner:
     frogpilotPlan.laneWidthRight = self.lane_width_right
 
     frogpilotPlan.lateralCheck = self.lateral_check
+
+    frogpilotPlan.mapCurveControllingSpeed = self.frogpilot_vcruise.csc_controlling_speed and self.frogpilot_vcruise.csc.map_limiting
+    frogpilotPlan.mapCurveCurvature = self.map_curves.curvature
+    frogpilotPlan.mapCurveDistance = self.map_curves.distance
+    frogpilotPlan.mapCurveSource = self.map_curves.source
+    frogpilotPlan.mapCurveSpeed = self.map_curves.speed
 
     frogpilotPlan.maxAcceleration = self.frogpilot_acceleration.max_accel
     frogpilotPlan.minAcceleration = self.frogpilot_acceleration.min_accel

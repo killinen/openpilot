@@ -132,6 +132,8 @@ struct FrogPilotCarState @0xda96579883444c35 {
   steeringTorqueOut @17 :Float32;
   estimatedGear @18 :UInt8;  # Estimated forward gear; 0 = unknown, including uncalibrated gears.
   estimatedGearValid @19 :Bool;  # True only for a stable ratio match with the clutch engaged.
+  outsideTemperature @20 :Float32;  # degrees Celsius
+  outsideTemperatureValid @21 :Bool;
 
   struct ButtonEvent {
     enum Type {
@@ -224,6 +226,11 @@ struct FrogPilotPlan @0xa1680744031fdb2d {
   vCruise @35 :Float32;
   weatherDaytime @36 :Bool;
   weatherId @37 :Int16;
+  mapCurveCurvature @38 :Float32;
+  mapCurveDistance @39 :Float32;
+  mapCurveSource @40 :Text;
+  mapCurveSpeed @41 :Float32;
+  mapCurveControllingSpeed @42 :Bool;
 }
 
 struct FrogPilotRadarState @0xcb9fd56c7057593a {

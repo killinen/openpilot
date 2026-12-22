@@ -50,17 +50,23 @@ def path(v_ego, radius=None, curve_start=None):
 
 def make_controller(module, min_accel=-1.2):
   planner = SimpleNamespace(frogpilot_weather=SimpleNamespace(weather_id=0, reduce_lateral_acceleration=0.),
-                            frogpilot_acceleration=SimpleNamespace(min_accel=min_accel))
+                            frogpilot_acceleration=SimpleNamespace(min_accel=min_accel),
+                            map_curves=SimpleNamespace(speed=module.MAX_TARGET))
   return module.CurveSpeedController(SimpleNamespace(frogpilot_planner=planner))
 
 
-def make_sm(orientation_rate, velocity, position, blinker=False):
+def make_sm(orientation_rate, velocity, position, blinker=False, outside=None):
   model = SimpleNamespace(orientationRate=SimpleNamespace(z=list(orientation_rate)), velocity=SimpleNamespace(x=list(velocity)),
                           position=SimpleNamespace(x=list(position)))
-  return {"modelV2": model, "carState": SimpleNamespace(leftBlinker=blinker, rightBlinker=False)}
+  return {"modelV2": model, "carState": SimpleNamespace(leftBlinker=blinker, rightBlinker=False),
+          "frogpilotCarState": SimpleNamespace(outsideTemperature=outside or 0., outsideTemperatureValid=outside is not None)}
 
 
-TOGGLES = SimpleNamespace(curve_speed_lateral_acceleration=2.0)
+def make_toggles(**kwargs):
+  return SimpleNamespace(**{"curve_speed_freezing": False, "curve_speed_lateral_acceleration": 2.0, "curve_speed_map": False, **kwargs})
+
+
+TOGGLES = make_toggles()
 
 
 def test_straight_road_has_no_limit(csc_module):
@@ -194,3 +200,74 @@ def test_curvature_gain_brakes_earlier_for_distant_curve(csc_module_raw):
 
 def test_curvature_gain_keeps_straight_road_unlimited(csc_module_raw):
   assert csc_module_raw.calculate_curve_speed_limit(*path(25.), 25., 2.0, 1.0) > 60.
+
+
+def settle(controller, v_ego, sm, toggles):
+  for _ in range(400):
+    controller.update_target(v_ego, sm, toggles)
+  return controller.target
+
+
+@pytest.mark.parametrize(("toggle", "map_speed", "expected", "limiting"), [
+  (True, 15., 15., True),     # The camera sees no curve yet.
+  (False, 15., 70., False),   # Logged only.
+  (True, 70., 70., False),
+  (True, 2., 5., True),       # Same floor as the camera part.
+])
+def test_map_lowers_speed_only_with_its_toggle(csc_module, toggle, map_speed, expected, limiting):
+  controller = make_controller(csc_module)
+  controller.frogpilot_planner.map_curves.speed = map_speed
+  target = settle(controller, 20., make_sm(*path(20.)), make_toggles(curve_speed_map=toggle))
+  assert target == pytest.approx(expected) or (expected == 70. and target > 35.)
+  assert controller.map_limiting is limiting
+
+
+def test_map_never_raises_speed(csc_module):
+  curve = make_sm(*path(20., radius=100., curve_start=0.))
+  camera_only = settle(make_controller(csc_module), 20., curve, TOGGLES)
+  controller = make_controller(csc_module)
+  controller.frogpilot_planner.map_curves.speed = 30.
+  assert settle(controller, 20., curve, make_toggles(curve_speed_map=True)) == camera_only
+  assert not controller.map_limiting
+
+
+def test_map_target_falls_and_releases_gradually(csc_module):
+  controller, toggles = make_controller(csc_module), make_toggles(curve_speed_map=True)
+  straight = make_sm(*path(20.))
+  controller.update_target(20., straight, toggles)
+  controller.frogpilot_planner.map_curves.speed = 12.
+  previous = 20.
+  controller.update_target(20., straight, toggles)
+  for _ in range(50):
+    controller.update_target(20., straight, toggles)
+    assert previous - controller.target <= csc_module.TARGET_FALL_RATE * DT + 1e-9
+    previous = controller.target
+  controller.frogpilot_planner.map_curves.speed = csc_module.MAX_TARGET
+  controller.update_target(14., straight, toggles)
+  assert controller.target <= max(previous, 14.) + csc_module.TARGET_RISE_RATE * DT + 1e-9
+
+
+def test_map_stays_active_with_the_blinker(csc_module):
+  controller = make_controller(csc_module)
+  controller.frogpilot_planner.map_curves.speed = 15.
+  assert settle(controller, 20., make_sm(*path(20.), blinker=True), make_toggles(curve_speed_map=True)) == pytest.approx(15.)
+
+
+@pytest.mark.parametrize(("toggle", "outside", "expected"), [
+  (True, -10., 1.7), (True, 0., 1.7), (True, 1.5, 1.85), (True, 3., 2.0), (True, 20., 2.0),
+  (True, None, 2.0),   # The car does not report it.
+  (False, -10., 2.0),
+])
+def test_freezing_lowers_lateral_acceleration(csc_module, toggle, outside, expected):
+  controller = make_controller(csc_module)
+  sm, toggles = make_sm(*path(20., radius=100., curve_start=0.), outside=outside), make_toggles(curve_speed_freezing=toggle)
+  assert controller.get_target_lateral_acceleration(sm, toggles) == pytest.approx(expected)
+  assert settle(controller, 20., sm, toggles) == pytest.approx((expected * 100.)**0.5, rel=1e-3)
+
+
+@pytest.mark.parametrize(("weather", "expected"), [(0.1, 1.7), (0.3, 1.4)])
+def test_freezing_does_not_add_to_a_weather_preset(csc_module, weather, expected):
+  controller = make_controller(csc_module)
+  controller.frogpilot_planner.frogpilot_weather = SimpleNamespace(weather_id=600, reduce_lateral_acceleration=weather)
+  sm = make_sm(*path(20.), outside=-5.)
+  assert controller.get_target_lateral_acceleration(sm, make_toggles(curve_speed_freezing=True)) == pytest.approx(expected)

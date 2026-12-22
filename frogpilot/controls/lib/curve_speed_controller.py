@@ -23,6 +23,10 @@ TARGET_FALL_RATE = 2.0    # m/s^2, fastest the target may drop below v_ego (reje
 TARGET_RISE_RATE = 1.0    # m/s^2, how quickly the target releases when leaving a curve
 MAX_TARGET = 70.0         # m/s, published target when no curve limits speed
 
+# In the same curves the driver used 13% (10-21%) less lateral acceleration at 0 C or colder than above 6 C.
+FREEZING_BP = [0., 3.]               # degrees C outside
+FREEZING_REDUCTION_V = [0.15, 0.]    # share of the target lateral acceleration
+
 # The model under-predicts how sharp a curve is, more so the further ahead it looks. Measured on
 # two i30 drives (00000629, 0000062e), predicted/actual curvature was about 0.84 now, 0.79 at 1 s,
 # 0.70 at 2 s, 0.57 at 3 s and 0.43 at 4 s. Scale the path curvature by roughly the inverse,
@@ -57,6 +61,7 @@ class CurveSpeedController:
     self.frogpilot_planner = FrogPilotVCruise.frogpilot_planner
 
     self.enable_training = False
+    self.map_limiting = False
     self.target_set = False
 
     self.training_timer = 0
@@ -127,10 +132,17 @@ class CurveSpeedController:
 
     params.put_float_nonblocking("CalibratedLateralAcceleration", self.lateral_acceleration)
 
-  def update_target(self, v_ego, sm, frogpilot_toggles):
-    lateral_acceleration = frogpilot_toggles.curve_speed_lateral_acceleration
+  def get_target_lateral_acceleration(self, sm, frogpilot_toggles):
+    reduction = 0.
     if self.frogpilot_planner.frogpilot_weather.weather_id != 0:
-      lateral_acceleration -= lateral_acceleration * self.frogpilot_planner.frogpilot_weather.reduce_lateral_acceleration
+      reduction = self.frogpilot_planner.frogpilot_weather.reduce_lateral_acceleration
+    if frogpilot_toggles.curve_speed_freezing and sm["frogpilotCarState"].outsideTemperatureValid:
+      # Not on top of a weather preset: snow and frost are the same slippery road.
+      reduction = max(reduction, float(np.interp(sm["frogpilotCarState"].outsideTemperature, FREEZING_BP, FREEZING_REDUCTION_V)))
+    return frogpilot_toggles.curve_speed_lateral_acceleration * (1 - reduction)
+
+  def update_target(self, v_ego, sm, frogpilot_toggles):
+    lateral_acceleration = self.get_target_lateral_acceleration(sm, frogpilot_toggles)
 
     # Brake no harder than the active deceleration profile lets the planner follow.
     min_accel = self.frogpilot_planner.frogpilot_acceleration.min_accel
@@ -144,6 +156,12 @@ class CurveSpeedController:
       speed_limit = calculate_curve_speed_limit(model.orientationRate.z, model.velocity.x, model.position.x,
                                                 v_ego, lateral_acceleration, decel)
     speed_limit = min(speed_limit, MAX_TARGET)
+
+    # The map can only lower the speed. It also counts with the blinker on: a lane change does not bend the map.
+    map_speed = self.frogpilot_planner.map_curves.speed
+    self.map_limiting = frogpilot_toggles.curve_speed_map and map_speed < speed_limit
+    if self.map_limiting:
+      speed_limit = map_speed
 
     if not self.target_set:
       self.target_set = True

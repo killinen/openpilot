@@ -135,6 +135,10 @@ class CarState(CarStateBase):
     )
     fp_ret.estimatedGearValid = fp_ret.estimatedGear != 0
 
+    # Optional message, only used to take curves slower when it is freezing. Reads 0 until the first one arrives.
+    fp_ret.outsideTemperature = cp.vl["FATC"]["CR_Fatc_OutTemp"]
+    fp_ret.outsideTemperatureValid = cp.ts_nanos["FATC"]["CR_Fatc_OutTemp"] > 0 and -40 < fp_ret.outsideTemperature < 60
+
     ret.standstill = ret.vEgoRaw < 0.1
 
     ret.steeringAngleDeg = cp.vl["SAS1"]['SAS_Angle']
@@ -314,6 +318,7 @@ class CarState(CarStateBase):
       ("ESP2", 20),      # True interval ? ms
       ("CLU1", 20),      # True interval ? ms
       ("CLU2", 10),      # True interval ? ms
+      ("FATC", 0),       # True interval 20 ms, not checked: openpilot can drive without it
     ]
 
     return CANParser(DBC[CP.carFingerprint]["pt"], messages, 0)

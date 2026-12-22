@@ -105,6 +105,8 @@ FrogPilotLongitudinalPanel::FrogPilotLongitudinalPanel(FrogPilotSettingsWindow *
 
     {"CurveSpeedController", tr("Curve Speed Controller"), tr("<b>Automatically slow down for upcoming curves</b> using data learned from your driving style, adapting to curves as you would."), "../../frogpilot/assets/toggle_icons/icon_speed_map.png"},
     {"CurveSpeedLateralAcceleration", tr("Target Lateral Acceleration"), tr("<b>Set how fast openpilot takes curves.</b> Higher values allow faster cornering; lower values slow the vehicle for gentler turns. The default is 2.0 m/s²."), ""},
+    {"CurveSpeedMap", tr("Map Curves"), tr("<b>Also slow down for curves on the map</b>, which are known before the camera sees them. The map can only lower the speed. Requires downloaded maps and a GPS fix."), ""},
+    {"CurveSpeedFreezing", tr("Slower When Freezing"), tr("<b>Take curves with up to 15% less lateral acceleration when it is freezing.</b> Starts at 3 °C and is full at 0 °C. Requires a car that reports the outside temperature."), ""},
     {"CalibratedLateralAcceleration", tr("Calibrated Lateral Acceleration"), tr("<b>The learned lateral acceleration from collected driving data.</b> Use this as a reference when setting the target lateral acceleration."), ""},
     {"CalibrationProgress", tr("Calibration Progress"), tr("<b>How much curve data has been collected.</b> This is a progress meter; it is normal for the value to stay low and rarely reach 100%."), ""},
     {"ResetCurveData", tr("Reset Curve Data"), tr("<b>Reset collected user data for \"Curve Speed Controller\".</b>"), ""},

@@ -28,9 +28,9 @@ def cruise(monkeypatch):
   spec.loader.exec_module(module)
 
   planner = SimpleNamespace(cem=SimpleNamespace(stop_light_detected=False), model_stopped=False,
-                            road_curvature_detected=True, model_length=100)
+                            road_curvature_detected=True, model_length=100, map_curves=SimpleNamespace(update=noop))
   controller = module.FrogPilotVCruise(planner)
-  controller.csc = SimpleNamespace(target=20., target_set=True, update_target=noop, log_data=noop)
+  controller.csc = SimpleNamespace(target=20., target_set=True, update_target=noop, log_data=noop, get_target_lateral_acceleration=noop)
   controller.slc = SimpleNamespace(target=15., offset=0., overridden_speed=0., update_limits=noop, update_override=noop)
   sm = {
     "controlsState": SimpleNamespace(enabled=True, vCruiseCluster=108.),
@@ -120,3 +120,14 @@ def test_forced_stop_takes_precedence_over_curve_status(cruise):
   assert controller.update(None, 0, True, 30., 20., sm, toggles) < 5.
   assert controller.forcing_stop
   assert not controller.csc_controlling_speed
+
+
+def test_map_curves_get_the_speed_without_a_curve(cruise):
+  controller, sm, toggles = cruise
+  seen = []
+  controller.frogpilot_planner.map_curves.update = lambda *args: seen.append(args[2])
+  controller.csc.target = 10.
+  controller.update(None, 0, True, 30., 20., sm, toggles)  # Map limit 15 m/s.
+  toggles.speed_limit_controller = False
+  controller.update(None, 0, True, 30., 20., sm, toggles)
+  assert seen == [pytest.approx(15.), pytest.approx(30.)]

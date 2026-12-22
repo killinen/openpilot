@@ -18,6 +18,8 @@ class FrogPilotVCruise:
 
     self.override_force_stop_timer = 0
 
+    self.set_speed = 0
+
   def update(self, gps_position, now, time_validated, v_cruise, v_ego, sm, frogpilot_toggles):
     force_stop = self.frogpilot_planner.cem.stop_light_detected and sm["controlsState"].enabled and frogpilot_toggles.force_stops
     force_stop &= self.frogpilot_planner.model_stopped
@@ -42,23 +44,6 @@ class FrogPilotVCruise:
     v_ego_cluster = max(sm["carState"].vEgoCluster, v_ego)
     v_ego_diff = v_ego_cluster - v_ego
 
-    # FrogsGoMoo's Curve Speed Controller
-    # Training gates itself on longActive, so it only records while the driver controls speed.
-    self.csc.log_data(v_ego, sm)
-
-    if v_ego > CRUISING_SPEED and sm["controlsState"].enabled and frogpilot_toggles.curve_speed_controller:
-      self.csc.update_target(v_ego, sm, frogpilot_toggles)
-
-      # Arbitration below keeps this only while the curve target is the lowest cap.
-      self.csc_controlling_speed = True
-
-      self.csc_target = self.csc.target
-    else:
-      self.csc_controlling_speed = False
-      self.csc.target_set = False
-
-      self.csc_target = v_cruise
-
     # Pfeiferj's Speed Limit Controller
     self.slc.frogpilot_toggles = frogpilot_toggles
 
@@ -77,6 +62,34 @@ class FrogPilotVCruise:
       self.slc_offset = 0
       self.slc_target = 0
 
+    # What the car would drive without a curve.
+    self.set_speed = v_cruise
+    if frogpilot_toggles.speed_limit_controller:
+      slc_speed = max(self.slc.overridden_speed, self.slc_target + self.slc_offset) - v_ego_diff
+      if slc_speed >= CRUISING_SPEED:
+        self.set_speed = min(self.set_speed, slc_speed)
+
+    # FrogsGoMoo's Curve Speed Controller
+    # Training gates itself on longActive, so it only records while the driver controls speed.
+    self.csc.log_data(v_ego, sm)
+
+    # Always logged, but it only affects the speed through the CSC and its map toggle.
+    lateral_acceleration = self.csc.get_target_lateral_acceleration(sm, frogpilot_toggles)
+    self.frogpilot_planner.map_curves.update(gps_position, v_ego, self.set_speed, lateral_acceleration, sm, frogpilot_toggles)
+
+    if v_ego > CRUISING_SPEED and sm["controlsState"].enabled and frogpilot_toggles.curve_speed_controller:
+      self.csc.update_target(v_ego, sm, frogpilot_toggles)
+
+      # Arbitration below keeps this only while the curve target is the lowest cap.
+      self.csc_controlling_speed = True
+
+      self.csc_target = self.csc.target
+    else:
+      self.csc_controlling_speed = False
+      self.csc.target_set = False
+
+      self.csc_target = v_cruise
+
     if force_stop_enabled and not self.override_force_stop:
       self.forcing_stop |= not sm["carState"].standstill
       self.csc_controlling_speed = False
@@ -89,15 +102,11 @@ class FrogPilotVCruise:
 
       self.tracked_model_length = self.frogpilot_planner.model_length
 
-      targets = [self.csc_target, v_cruise]
-      if frogpilot_toggles.speed_limit_controller:
-        targets.append(max(self.slc.overridden_speed, self.slc_target + self.slc_offset) - v_ego_diff)
-
       # The CSC clamps to CRUISING_SPEED; that boundary is still a valid target.
-      targets = [target if target >= CRUISING_SPEED else v_cruise for target in targets]
+      csc_target = self.csc_target if self.csc_target >= CRUISING_SPEED else v_cruise
 
       # Only bypass the normal turn acceleration limit when CSC lowers the cap.
-      self.csc_controlling_speed &= CRUISING_SPEED <= self.csc_target < min(targets[1:])
-      v_cruise = min(targets)
+      self.csc_controlling_speed &= CRUISING_SPEED <= self.csc_target < self.set_speed
+      v_cruise = min(csc_target, self.set_speed)
 
     return v_cruise
