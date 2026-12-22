@@ -67,6 +67,7 @@ FrogPilotMapsPanel::FrogPilotMapsPanel(FrogPilotSettingsWindow *parent) : FrogPi
       std::thread([this] {
         mapsSize->setText("0 MB");
 
+        previousMapsFolderPath.removeRecursively();
         mapsFolderPath.removeRecursively();
       }).detach();
     }
@@ -267,6 +268,14 @@ void FrogPilotMapsPanel::startDownload() {
 
   elapsedTime.start();
   startTime = QDateTime::currentDateTime();
+
+  // Same as set_maps_aside() in frogpilot_utilities.py: mapd needs an empty folder. The old maps
+  // that the download does not replace are put back when mapd starts the next time.
+  if (previousMapsFolderPath.exists()) {
+    mapsFolderPath.removeRecursively();
+  } else {
+    QDir().rename(mapsFolderPath.path(), previousMapsFolderPath.path());
+  }
 
   params_memory.put("OSMDownloadLocations", params.get("MapsSelected"));
 }

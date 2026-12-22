@@ -11,7 +11,7 @@ import urllib.request
 
 from pathlib import Path
 
-from openpilot.frogpilot.common.frogpilot_utilities import is_url_pingable
+from openpilot.frogpilot.common.frogpilot_utilities import is_url_pingable, restore_missing_maps
 from openpilot.frogpilot.common.frogpilot_variables import MAPD_PATH, RESOURCES_REPO, params_memory
 
 VERSION = "v2"
@@ -132,6 +132,12 @@ def mapd_thread():
     while not update_mapd():
       time.sleep(60)
       continue
+
+    # No download is running while mapd is stopped: finish one that was cancelled or cut off by a shutdown.
+    try:
+      restore_missing_maps()
+    except OSError as exception:
+      print(f"Failed to restore the previous maps: {exception}")
 
     try:
       process = subprocess.Popen(str(MAPD_PATH))

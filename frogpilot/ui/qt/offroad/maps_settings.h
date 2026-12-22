@@ -49,6 +49,7 @@ private:
   QDateTime startTime;
 
   QDir mapsFolderPath{"/data/media/0/osm/offline"};
+  QDir previousMapsFolderPath{"/data/media/0/osm/offline_previous"};
 
   QElapsedTimer elapsedTime;
 };

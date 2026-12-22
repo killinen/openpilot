@@ -4,6 +4,7 @@ import json
 import math
 import numpy as np
 import requests
+import shutil
 import subprocess
 import tarfile
 import threading
@@ -24,7 +25,7 @@ from openpilot.selfdrive.car.toyota.carcontroller import LOCK_CMD
 from openpilot.system.hardware import HARDWARE
 from panda import Panda
 
-from openpilot.frogpilot.common.frogpilot_variables import DISCORD_WEBHOOK_URL_REPORT, EARTH_RADIUS, ERROR_LOGS_PATH, KONIK_PATH, MAPD_PATH, MAPS_PATH, params, params_cache, params_memory
+from openpilot.frogpilot.common.frogpilot_variables import DISCORD_WEBHOOK_URL_REPORT, EARTH_RADIUS, ERROR_LOGS_PATH, KONIK_PATH, MAPD_PATH, MAPS_PATH, PREVIOUS_MAPS_PATH, params, params_cache, params_memory
 
 running_threads: dict[str, threading.Thread] = {}
 
@@ -275,6 +276,27 @@ def update_json_file(path, data):
   with open(path, "w") as file:
     json.dump(data, file, indent=2, sort_keys=True)
 
+def set_maps_aside():
+  """mapd writes new map files over the old ones without cutting them first, so a file that got shorter keeps
+  old data at its end and may not load. Give it an empty folder and keep the old maps until it is done."""
+  if PREVIOUS_MAPS_PATH.exists():
+    # The last download never finished, so the maps set aside then are the complete ones.
+    shutil.rmtree(MAPS_PATH, ignore_errors=True)
+  elif MAPS_PATH.exists():
+    MAPS_PATH.rename(PREVIOUS_MAPS_PATH)
+
+def restore_missing_maps():
+  """Put back the old map files that a download did not replace."""
+  if not PREVIOUS_MAPS_PATH.exists():
+    return
+
+  for previous_file in [path for path in PREVIOUS_MAPS_PATH.rglob("*") if path.is_file()]:
+    map_file = MAPS_PATH / previous_file.relative_to(PREVIOUS_MAPS_PATH)
+    if not map_file.exists():
+      map_file.parent.mkdir(parents=True, exist_ok=True)
+      previous_file.rename(map_file)
+  shutil.rmtree(PREVIOUS_MAPS_PATH)
+
 def update_maps(now):
   while not MAPD_PATH.exists():
     time.sleep(60)
@@ -304,8 +326,18 @@ def update_maps(now):
   if maps_downloaded and params.get("LastMapsUpdate", encoding="utf-8") == todays_date:
     return
 
+  # The maps are missing during a download, so wait until the car is parked.
+  if maps_downloaded and params.get_bool("IsOnroad"):
+    return
+
   if params.get("OSMDownloadProgress", encoding="utf-8") is None:
+    set_maps_aside()
     params_memory.put("OSMDownloadLocations", json.dumps(maps_selected))
+
+    # mapd empties this when it is done, also after a failed download.
+    while params_memory.get("OSMDownloadLocations", encoding="utf-8") is not None:
+      time.sleep(5)
+    restore_missing_maps()
 
   while params.get("OSMDownloadProgress", encoding="utf-8") is not None:
     time.sleep(60)
