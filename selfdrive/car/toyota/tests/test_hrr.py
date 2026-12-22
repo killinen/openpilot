@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from cereal import car
+from cereal import car, custom
 from panda import Panda
 
 from opendbc.can.packer import CANPacker
@@ -8,7 +8,7 @@ from opendbc.can.parser import CANParser
 from opendbc.can.tests.test_packer_parser import can_list_to_can_capnp
 from openpilot.selfdrive.car.toyota import toyotacan
 from openpilot.selfdrive.car.toyota.carcontroller import CarController
-from openpilot.selfdrive.car.toyota.carstate import (LS600H_HRR_STATUS_MAX_AGE_FRAMES, LS600H_HRR_TEMPERATURE_MAX_AGE_FRAMES,
+from openpilot.selfdrive.car.toyota.carstate import (CarState, LS600H_HRR_STATUS_MAX_AGE_FRAMES, LS600H_HRR_TEMPERATURE_MAX_AGE_FRAMES,
                                                       LS600H_HRR_WRAP_HOLD_MAX_FRAMES, ls600h_eps_faults,
                                                       ls600h_hrr_ecu_overtemperature,
                                                       ls600h_hrr_steering_valid, ls600h_hrr_wrap_holdover_valid)
@@ -105,6 +105,28 @@ def test_ls600h_eps_faults_from_recorded_frames():
   for frame, expected in cases.items():
     parser.update_strings([can_list_to_can_capnp([[0x260, 0, bytes.fromhex(frame), 0]])])
     assert ls600h_eps_faults(parser.vl["STEER_TORQUE_SENSOR"]) == expected, frame
+
+
+def test_ls600h_gear_from_recorded_frames():
+  CP = car.CarParams.new_message()
+  CP.carFingerprint = CAR.LEXUS_LS600h
+  CP.wheelSpeedFactor = 1.0
+  FPCP = custom.FrogPilotCarParams.new_message()
+  state = CarState(CP, FPCP)
+  pt, body = CarState.get_can_parser(CP, FPCP), CarState.get_cam_can_parser(CP, FPCP)
+
+  def gear(frame):
+    body.update_strings([can_list_to_can_capnp([[0x120, 0, bytes.fromhex(frame), 1]])])
+    return str(state.update_ls600h(pt, body, None)[0].gearShifter)
+
+  # Recorded in December 2026 drives with known driving direction and door state.
+  assert gear("0000009020754d") == "park"
+  assert gear("0000009021754e") == "reverse"
+  assert gear("0000009022754f") == "neutral"
+  assert gear("00000090237550") == "drive"
+  assert gear("0000009021754f") == "drive"  # bad checksum, frame ignored
+  assert gear("00000090247551") == "sport"
+  assert gear("00000090257552") == "unknown"  # valid checksum, gear never seen
 
 
 def test_ls600h_hrr_wrap_holdover_requirements():

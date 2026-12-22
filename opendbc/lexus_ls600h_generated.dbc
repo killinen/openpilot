@@ -891,10 +891,13 @@ BO_ 288 LS600H_120: 7 XXX
  SG_ LS600H_120_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_120_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_120_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_120_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
+ SG_ GEAR : 32|4@1+ (1,0) [0|15] "" XXX
+ SG_ LS600H_120_BYTE_4_HIGH : 36|4@1+ (1,0) [0|15] "" XXX
  SG_ LS600H_120_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_120_BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 288 "Observed continuously on bus 1 at approximately 10.72 Hz in route 9f2573520aa994fd/00000004--52b0dd2646; layout not yet identified.";
+ SG_ CHECKSUM : 55|8@0+ (1,0) [0|255] "" XXX
+CM_ BO_ 288 "Observed continuously on bus 1 at approximately 61 Hz. Carries the selected gear.";
+CM_ SG_ 288 GEAR "Selected gear. Confirmed against signed wheel speeds, standstill and door state in December 2026 drives; S confirmed against the S indicator lamp in LS600H_3B4.";
+CM_ SG_ 288 CHECKSUM "Toyota checksum: (address + payload length + sum(byte0..byte5)) & 0xff.";
 
 BO_ 292 LS600H_124: 8 XXX
  SG_ LS600H_124_BYTE_0_LOW : 0|4@1+ (1,0) [0|15] "" XXX
@@ -1092,7 +1095,7 @@ BO_ 956 GEAR_PACKET: 8 XXX
  SG_ ECON_ON : 40|1@0+ (1,0) [0|1] "" XXX
  SG_ B_GEAR_ENGAGED : 41|1@0+ (1,0) [0|1] "" XXX
  SG_ DRIVE_ENGAGED : 47|1@0+ (1,0) [0|1] "" XXX
-CM_ BO_ 956 "Matched by address, DLC, and plausible decoded values to _toyota_2017.dbc; observed continuously on bus 1 at approximately 0.17 Hz in route 9f2573520aa994fd/00000004--52b0dd2646.";
+CM_ BO_ 956 "Layout from _toyota_2017.dbc, but the GEAR bits stay zero on LS600h in every gear, so do not use them. The gear is in LS600H_120.";
 
 BO_ 968 LS600H_3C8: 6 XXX
  SG_ LS600H_3C8_BYTE_0 : 0|8@1+ (1,0) [0|255] "" XXX
@@ -1507,5 +1510,6 @@ VAL_ 1589 IN_Vector_Valid 0 "INVALID" 1 "VALID";
 VAL_ 1589 OU_Vector_Valid 0 "INVALID" 1 "VALID";
 VAL_ 1589 Legacy_Angles_Active 0 "CALIBRATED" 1 "LEGACY";
 VAL_ 1589 Calibration_Failure_Reason 0 "NONE" 1 "UNSAFE" 2 "SESSION" 3 "INCOMPLETE" 4 "COEFFICIENT" 5 "FIT" 6 "NVM" 7 "TIMEOUT" 8 "CANCTR_DISABLED" 9 "TEST_MODE" 10 "MIRROR_STOPPED" 11 "SVEC_DELTA" 12 "RELAY_COMMAND" 13 "RELAY_FEEDBACK" 14 "TORQUE_INTERLOCK" 19 "IN_VECTOR" 20 "OU_VECTOR" 21 "FLASH_ERASE_RESET" 22 "FLASH_PROGRAM_RESET" 23 "FLASH_VERIFY_RESET" 24 "FLASH_COMMIT_RESET" 25 "FLASH_VALIDATE_RESET";
+VAL_ 288 GEAR 0 "P" 1 "R" 2 "N" 3 "D" 4 "S";
 VAL_ 956 GEAR 0 "D" 1 "S" 8 "N" 16 "R" 32 "P";
 VAL_ 1616 TURN_SIGNALS 0 "OFF" 1 "LEFT" 2 "RIGHT";

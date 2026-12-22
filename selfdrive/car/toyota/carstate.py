@@ -101,7 +101,7 @@ class CarState(CarStateBase):
     self.cluster_min_speed = CV.KPH_TO_MS / 2.
 
     if CP.carFingerprint == CAR.LEXUS_LS600h:
-      self.shifter_values = can_define.dv["GEAR_PACKET"]["GEAR"]
+      self.shifter_values = can_define.dv["LS600H_120"]["GEAR"]
     elif CP.flags & ToyotaFlags.SECOC.value:
       self.shifter_values = can_define.dv["GEAR_PACKET_HYBRID"]["GEAR"]
     else:
@@ -235,9 +235,8 @@ class CarState(CarStateBase):
     ret.seatbeltUnlatched = body_state["SEATBELT_DRIVER_UNLATCHED"] != 0
     ret.parkingBrake = body_state["PARKING_BRAKE"] == 1
 
-    gear_packet = cp_body.vl["GEAR_PACKET"]
-    gear = "B" if gear_packet["B_GEAR_ENGAGED"] else self.shifter_values.get(int(gear_packet["GEAR"]))
-    ret.gearShifter = self.parse_gear_shifter(gear)
+    # The GEAR bits in GEAR_PACKET (0x3BC) stay zero on LS600h, which would always read as Drive.
+    ret.gearShifter = self.parse_gear_shifter(self.shifter_values.get(int(cp_body.vl["LS600H_120"]["GEAR"])))
 
     cruise_active = bool(cp_body.vl["LS600H_124"]["CRUISE_ACTIVE"])
     ret.cruiseState.available = cruise_active
@@ -561,9 +560,9 @@ class CarState(CarStateBase):
       messages = [
         ("LS600H_0B0", 10),
         ("LS600H_0B2", 10),
+        ("LS600H_120", 10),
         ("LS600H_124", 5),
         ("LS600H_126", 10),
-        ("GEAR_PACKET", 0.1),
         ("BODY_CONTROL_STATE", 0.5),
       ]
       return CANParser(DBC[CP.carFingerprint]["pt"], messages, 1)

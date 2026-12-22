@@ -191,7 +191,9 @@ class CarInterface(CarInterfaceBase):
       ]
 
     # events
-    events = self.create_common_events(ret)
+    # The LS600h reports S mode, which drives like D
+    extra_gears = [car.CarState.GearShifter.sport] if self.CP.carFingerprint == CAR.LEXUS_LS600h else None
+    events = self.create_common_events(ret, extra_gears=extra_gears)
 
     # Lane Tracing Assist control is unavailable (EPS_STATUS->LTA_STATE=0) until
     # the more accurate angle sensor signal is initialized
