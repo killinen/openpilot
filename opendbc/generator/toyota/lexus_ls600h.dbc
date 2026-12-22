@@ -17,7 +17,7 @@ BO_ 36 KINEMATICS: 8 XXX
  SG_ ACCEL_Y : 33|10@0+ (0.03589,-18.375) [0|65535] "m/s^2" XXX
  SG_ YAW_RATE : 1|10@0+ (0.244,-125) [0|65535] "deg/s" XXX
  SG_ ACCEL_X : 17|10@0+ (0.03589,-18.375) [0|65535] "m/s^2" XXX
-CM_ BO_ 36 "Observed continuously on bus 2 at approximately 80 Hz in the source route.";
+CM_ BO_ 36 "Yaw rate and two accelerometers mounted at 45 degrees to the car axes: longitudinal is proportional to ACCEL_Y minus ACCEL_X raw values and lateral to their sum. The ACCEL_X and ACCEL_Y names from the 2017 DBC do not hold on LS600h.";
 
 BO_ 37 STEER_ANGLE_SENSOR: 8 XXX
  SG_ STEER_ANGLE : 3|12@0- (1.5,0) [-500|500] "deg" XXX
@@ -174,7 +174,7 @@ CM_ SG_ 608 EPS_FAULT_LATCHED "Latched (hard) EPS fault when EPS_ACTIVE is also 
 CM_ SG_ 608 EPS_FAULT "EPS fault, assist suspended. Can clear again within about 0.5 s (intermittent); stays set when latched.";
 CM_ SG_ 608 EPS_ACTIVE "EPS awake and reporting. Clears at key-off.";
 
-BO_ 622 LS600H_EPS_STATUS_26E: 8 XXX
+BO_ 622 LS600H_SUSPENSION_MOTION_26E: 8 XXX
  SG_ CH0_STATUS : 7|4@0+ (1,0) [0|15] "" XXX
  SG_ CH0_RAW : 3|12@0+ (1,0) [0|4095] "" XXX
  SG_ CH1_STATUS : 23|4@0+ (1,0) [0|15] "" XXX
@@ -183,30 +183,28 @@ BO_ 622 LS600H_EPS_STATUS_26E: 8 XXX
  SG_ CH2_RAW : 35|12@0+ (1,0) [0|4095] "" XXX
  SG_ CH3_STATUS : 55|4@0+ (1,0) [0|15] "" XXX
  SG_ CH3_RAW : 51|12@0+ (1,0) [0|4095] "" XXX
-CM_ BO_ 622 "Observed continuously on bus 2 at approximately 27.8 Hz in the source route. Tentative coarse EPS/status raw-channel frame; signal names are not 100% confirmed.";
+CM_ BO_ 622 "Suspension: vertical motion at the four corners, channels 0 and 1 apparently front, 2 and 3 rear. Not an EPS frame.";
 
-BO_ 623 LS600H_STEER_26F: 8 XXX
+BO_ 623 LS600H_SUSPENSION_HEIGHT_26F: 8 XXX
  SG_ CH0_STATUS : 7|4@0+ (1,0) [0|15] "" XXX
- SG_ STEER_RAW_A : 3|12@0+ (1,0) [0|4095] "" XXX
+ SG_ HEIGHT_RAW_0 : 3|12@0+ (1,0) [0|4095] "" XXX
  SG_ CH1_STATUS : 23|4@0+ (1,0) [0|15] "" XXX
- SG_ STEER_RAW_B : 19|12@0+ (1,0) [0|4095] "" XXX
+ SG_ HEIGHT_RAW_1 : 19|12@0+ (1,0) [0|4095] "" XXX
  SG_ CH2_STATUS : 39|4@0+ (1,0) [0|15] "" XXX
- SG_ RAW_CH2 : 35|12@0+ (1,0) [0|4095] "" XXX
+ SG_ HEIGHT_RAW_2 : 35|12@0+ (1,0) [0|4095] "" XXX
  SG_ CH3_STATUS : 55|4@0+ (1,0) [0|15] "" XXX
- SG_ RAW_CH3 : 51|12@0+ (1,0) [0|4095] "" XXX
-CM_ BO_ 623 "Observed continuously on bus 2 at approximately 41.7 Hz in the source route. Tentative steering/EPS raw multi-channel frame; signal names are not 100% confirmed.";
-CM_ SG_ 623 STEER_RAW_A "Strongly anti-correlates with steering angle in the stationary steering sweep. Local fit only: steering angle deg ~= -5.90 * raw + 3762.7.";
-CM_ SG_ 623 STEER_RAW_B "Strongly correlates with steering angle in the stationary steering sweep. Local fit only: steering angle deg ~= 5.36 * raw - 3346.8.";
+ SG_ HEIGHT_RAW_3 : 51|12@0+ (1,0) [0|4095] "" XXX
+CM_ BO_ 623 "Suspension height sensors at the four corners, channels 0 and 1 front, 2 and 3 rear. They move with the steering wheel at standstill, which is why they were first taken for steering signals. Corner order is inferred.";
 
 BO_ 641 LS600H_LEAD_INFO: 6 XXX
- SG_ LEAD_REL_SPEED : 0|8@1- (0.1,0) [-12.8|12.7] "m/s" XXX
+ SG_ LEAD_REL_SPEED : 0|8@1- (0.27778,0) [-35.6|35.3] "m/s" XXX
  SG_ LEAD_LONG_DIST : 8|8@1+ (1,0) [0|255] "m" XXX
  SG_ LS600H_281_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_281_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_281_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
  SG_ TENTATIVE_CHECKSUM : 40|8@1+ (1,0) [0|255] "" XXX
 CM_ BO_ 641 "Observed continuously on bus 0 at approximately 31.3 Hz across LS600h routes. Tentative radar lead-info layout; useful for lead presence/distance but not an ACC command frame.";
-CM_ SG_ 641 LEAD_REL_SPEED "Tentative signed relative speed. Byte value correlated weakly with model/radarState lead relative speed; scale needs confirmation.";
+CM_ SG_ 641 LEAD_REL_SPEED "Signed relative speed, 1 km/h per bit.";
 CM_ SG_ 641 LEAD_LONG_DIST "Tentative lead distance in meters. 0xff was observed when no lead was visible. During visual lead windows this tracks model/radarState lead distance with roughly +2 m average offset.";
 CM_ SG_ 641 TENTATIVE_CHECKSUM "Tentative checksum appears to be (LEAD_REL_SPEED raw byte + LEAD_LONG_DIST raw byte + 0x89) & 0xff in the observed route.";
 VAL_ 641 LEAD_LONG_DIST 255 "NO_LEAD" ;
@@ -238,36 +236,41 @@ CM_ BO_ 272 "Tentative bus 2 front radar/object-recognition ECU status/config fr
 
 BO_ 273 LS600H_RADAR_STATUS_111: 8 XXX
  SG_ RADAR_STATUS_111_BYTE_0 : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_STATUS_111_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_STATUS_111_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_STATUS_111_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
+ SG_ SPEED_COPY : 15|16@0+ (0.00390625,-30.13) [0|250] "km/h" XXX
+ SG_ STEER_ANGLE_COPY_RAW : 31|8@0- (1,0) [-128|127] "" XXX
  SG_ RADAR_STATUS_111_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
  SG_ RADAR_STATUS_111_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
  SG_ RADAR_STATUS_111_BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
  SG_ TENTATIVE_CHECKSUM : 56|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 273 "Tentative bus 2 front radar/object-recognition ECU status/config frame. Observed in ACC and regular-cruise comparison routes; byte layout is not decoded.";
+CM_ BO_ 273 "Bus 2. Speed and steering angle copies sent to the radar.";
 
 BO_ 304 LS600H_RADAR_STATUS_130: 8 XXX
  SG_ RADAR_STATUS_130_BYTE_0 : 0|8@1+ (1,0) [0|255] "" XXX
  SG_ RADAR_STATUS_130_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
  SG_ RADAR_STATUS_130_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
  SG_ RADAR_STATUS_130_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_STATUS_130_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_STATUS_130_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_STATUS_130_BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
+ SG_ LEAD_DISTANCE : 39|8@0+ (1,0) [0|255] "m" XXX
+ SG_ YAW_RATE_COPY_RAW : 43|12@0- (1,0) [-2048|2047] "" XXX
+ SG_ RADAR_STATUS_130_BYTE_5_HIGH : 44|4@1+ (1,0) [0|15] "" XXX
  SG_ TENTATIVE_CHECKSUM : 56|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 304 "Tentative bus 2 front radar/object-recognition ECU status/config frame. Payload changes during radar/object activity but exact fields are not decoded.";
+CM_ BO_ 304 "Bus 2. Lead distance (same value as LS600H_LEAD_INFO) and a yaw rate copy, about 241 counts per rad/s.";
 
 BO_ 528 LS600H_RADAR_TRACK_A_210: 8 XXX
  SG_ RADAR_COUNTER : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_TRACK_A_210_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_TRACK_A_210_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
+ SG_ SLOT_0_STATUS : 15|2@0+ (1,0) [0|3] "" XXX
+ SG_ SLOT_1_STATUS : 13|2@0+ (1,0) [0|3] "" XXX
+ SG_ SLOT_2_STATUS : 11|2@0+ (1,0) [0|3] "" XXX
+ SG_ SLOT_3_STATUS : 9|2@0+ (1,0) [0|3] "" XXX
+ SG_ SLOT_4_STATUS : 23|2@0+ (1,0) [0|3] "" XXX
+ SG_ SLOT_5_STATUS : 21|2@0+ (1,0) [0|3] "" XXX
+ SG_ SLOT_6_STATUS : 19|2@0+ (1,0) [0|3] "" XXX
+ SG_ SLOT_7_STATUS : 17|2@0+ (1,0) [0|3] "" XXX
  SG_ RADAR_TRACK_A_210_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
  SG_ RADAR_TRACK_A_210_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
  SG_ RADAR_TRACK_A_210_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
  SG_ RADAR_TRACK_A_210_BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
  SG_ TENTATIVE_CHECKSUM : 56|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 528 "Tentative bus 2 radar object track frame. Address matches Toyota older ADAS TRACK_A_0 family, but LS600h bit layout/scales are not confirmed; byte0 is a rolling counter and byte7 is checksum-like.";
+CM_ BO_ 528 "Bus 2. Two status bits for each of the eight radar object slots: 0 empty, 1 and 2 measured, 3 probably new.";
 
 BO_ 529 LS600H_RADAR_TRACK_A_211: 8 XXX
  SG_ RADAR_COUNTER : 0|8@1+ (1,0) [0|255] "" XXX
@@ -414,135 +417,159 @@ CM_ BO_ 551 "Tentative bus 2 radar object track/status frame. Address matches To
 
 BO_ 656 LS600H_RADAR_OBJECT_290: 8 XXX
  SG_ RADAR_COUNTER : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_290_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_290_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_290_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_290_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_290_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_290_BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
+ SG_ DISTANCE : 15|16@0+ (0.005,0) [0|327] "m" XXX
+ SG_ LATERAL : 31|12@0- (0.02,0) [-41|41] "m" XXX
+ SG_ IN_PATH : 32|1@1+ (1,0) [0|1] "" XXX
+ SG_ RADAR_OBJECT_290_BIT_33 : 33|1@1+ (1,0) [0|1] "" XXX
+ SG_ MOVING : 35|2@0+ (1,0) [0|3] "" XXX
+ SG_ REL_SPEED : 47|12@0- (0.0247,0) [-51|51] "m/s" XXX
+ SG_ MEASURED : 48|1@1+ (1,0) [0|1] "" XXX
+ SG_ RADAR_OBJECT_290_BITS_49_51 : 49|3@1+ (1,0) [0|7] "" XXX
  SG_ TENTATIVE_CHECKSUM : 56|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 656 "Tentative bus 2 radar/object frame. High-entropy payload with byte0 rolling counter and checksum-like byte7; strongly present during radar/object activity but physical signal layout is not decoded.";
+CM_ BO_ 656 "Bus 2. Radar object slot 0, 20 Hz. DISTANCE raw 65535 means empty.";
+CM_ SG_ 656 LATERAL "Positive to the right. Scale known to about 15 percent.";
 
 BO_ 657 LS600H_RADAR_OBJECT_291: 8 XXX
  SG_ RADAR_COUNTER : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_291_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_291_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_291_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_291_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_291_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_291_BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
+ SG_ DISTANCE : 15|16@0+ (0.005,0) [0|327] "m" XXX
+ SG_ LATERAL : 31|12@0- (0.02,0) [-41|41] "m" XXX
+ SG_ IN_PATH : 32|1@1+ (1,0) [0|1] "" XXX
+ SG_ RADAR_OBJECT_291_BIT_33 : 33|1@1+ (1,0) [0|1] "" XXX
+ SG_ MOVING : 35|2@0+ (1,0) [0|3] "" XXX
+ SG_ REL_SPEED : 47|12@0- (0.0247,0) [-51|51] "m/s" XXX
+ SG_ MEASURED : 48|1@1+ (1,0) [0|1] "" XXX
+ SG_ RADAR_OBJECT_291_BITS_49_51 : 49|3@1+ (1,0) [0|7] "" XXX
  SG_ TENTATIVE_CHECKSUM : 56|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 657 "Tentative bus 2 radar/object frame. High-entropy payload with byte0 rolling counter and checksum-like byte7; physical signal layout is not decoded.";
+CM_ BO_ 657 "Bus 2. Radar object slot 1, 20 Hz. DISTANCE raw 65535 means empty.";
+CM_ SG_ 657 LATERAL "Positive to the right. Scale known to about 15 percent.";
 
 BO_ 658 LS600H_RADAR_OBJECT_292: 8 XXX
  SG_ RADAR_COUNTER : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_292_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_292_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_292_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_292_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_292_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_292_BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
+ SG_ DISTANCE : 15|16@0+ (0.005,0) [0|327] "m" XXX
+ SG_ LATERAL : 31|12@0- (0.02,0) [-41|41] "m" XXX
+ SG_ IN_PATH : 32|1@1+ (1,0) [0|1] "" XXX
+ SG_ RADAR_OBJECT_292_BIT_33 : 33|1@1+ (1,0) [0|1] "" XXX
+ SG_ MOVING : 35|2@0+ (1,0) [0|3] "" XXX
+ SG_ REL_SPEED : 47|12@0- (0.0247,0) [-51|51] "m/s" XXX
+ SG_ MEASURED : 48|1@1+ (1,0) [0|1] "" XXX
+ SG_ RADAR_OBJECT_292_BITS_49_51 : 49|3@1+ (1,0) [0|7] "" XXX
  SG_ TENTATIVE_CHECKSUM : 56|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 658 "Tentative bus 2 radar/object frame. High-entropy payload with byte0 rolling counter and checksum-like byte7; physical signal layout is not decoded.";
+CM_ BO_ 658 "Bus 2. Radar object slot 2, 20 Hz. DISTANCE raw 65535 means empty.";
+CM_ SG_ 658 LATERAL "Positive to the right. Scale known to about 15 percent.";
 
 BO_ 659 LS600H_RADAR_OBJECT_293: 8 XXX
  SG_ RADAR_COUNTER : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_293_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_293_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_293_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_293_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_293_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_293_BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
+ SG_ DISTANCE : 15|16@0+ (0.005,0) [0|327] "m" XXX
+ SG_ LATERAL : 31|12@0- (0.02,0) [-41|41] "m" XXX
+ SG_ IN_PATH : 32|1@1+ (1,0) [0|1] "" XXX
+ SG_ RADAR_OBJECT_293_BIT_33 : 33|1@1+ (1,0) [0|1] "" XXX
+ SG_ MOVING : 35|2@0+ (1,0) [0|3] "" XXX
+ SG_ REL_SPEED : 47|12@0- (0.0247,0) [-51|51] "m/s" XXX
+ SG_ MEASURED : 48|1@1+ (1,0) [0|1] "" XXX
+ SG_ RADAR_OBJECT_293_BITS_49_51 : 49|3@1+ (1,0) [0|7] "" XXX
  SG_ TENTATIVE_CHECKSUM : 56|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 659 "Tentative bus 2 radar/object frame. High-entropy payload with byte0 rolling counter and checksum-like byte7; physical signal layout is not decoded.";
+CM_ BO_ 659 "Bus 2. Radar object slot 3, 20 Hz. DISTANCE raw 65535 means empty.";
+CM_ SG_ 659 LATERAL "Positive to the right. Scale known to about 15 percent.";
 
 BO_ 660 LS600H_RADAR_OBJECT_294: 8 XXX
  SG_ RADAR_COUNTER : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_294_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_294_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_294_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_294_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_294_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_294_BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
+ SG_ DISTANCE : 15|16@0+ (0.005,0) [0|327] "m" XXX
+ SG_ LATERAL : 31|12@0- (0.02,0) [-41|41] "m" XXX
+ SG_ IN_PATH : 32|1@1+ (1,0) [0|1] "" XXX
+ SG_ RADAR_OBJECT_294_BIT_33 : 33|1@1+ (1,0) [0|1] "" XXX
+ SG_ MOVING : 35|2@0+ (1,0) [0|3] "" XXX
+ SG_ REL_SPEED : 47|12@0- (0.0247,0) [-51|51] "m/s" XXX
+ SG_ MEASURED : 48|1@1+ (1,0) [0|1] "" XXX
+ SG_ RADAR_OBJECT_294_BITS_49_51 : 49|3@1+ (1,0) [0|7] "" XXX
  SG_ TENTATIVE_CHECKSUM : 56|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 660 "Tentative bus 2 radar/object frame. High-entropy payload with byte0 rolling counter and checksum-like byte7; physical signal layout is not decoded.";
+CM_ BO_ 660 "Bus 2. Radar object slot 4, 20 Hz. DISTANCE raw 65535 means empty.";
+CM_ SG_ 660 LATERAL "Positive to the right. Scale known to about 15 percent.";
 
 BO_ 661 LS600H_RADAR_OBJECT_295: 8 XXX
  SG_ RADAR_COUNTER : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_295_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_295_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_295_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_295_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_295_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_295_BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
+ SG_ DISTANCE : 15|16@0+ (0.005,0) [0|327] "m" XXX
+ SG_ LATERAL : 31|12@0- (0.02,0) [-41|41] "m" XXX
+ SG_ IN_PATH : 32|1@1+ (1,0) [0|1] "" XXX
+ SG_ RADAR_OBJECT_295_BIT_33 : 33|1@1+ (1,0) [0|1] "" XXX
+ SG_ MOVING : 35|2@0+ (1,0) [0|3] "" XXX
+ SG_ REL_SPEED : 47|12@0- (0.0247,0) [-51|51] "m/s" XXX
+ SG_ MEASURED : 48|1@1+ (1,0) [0|1] "" XXX
+ SG_ RADAR_OBJECT_295_BITS_49_51 : 49|3@1+ (1,0) [0|7] "" XXX
  SG_ TENTATIVE_CHECKSUM : 56|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 661 "Tentative bus 2 radar/object frame. High-entropy payload with byte0 rolling counter and checksum-like byte7; physical signal layout is not decoded.";
+CM_ BO_ 661 "Bus 2. Radar object slot 5, 20 Hz. DISTANCE raw 65535 means empty.";
+CM_ SG_ 661 LATERAL "Positive to the right. Scale known to about 15 percent.";
 
 BO_ 662 LS600H_RADAR_OBJECT_296: 8 XXX
  SG_ RADAR_COUNTER : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_296_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_296_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_296_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_296_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_296_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_296_BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
+ SG_ DISTANCE : 15|16@0+ (0.005,0) [0|327] "m" XXX
+ SG_ LATERAL : 31|12@0- (0.02,0) [-41|41] "m" XXX
+ SG_ IN_PATH : 32|1@1+ (1,0) [0|1] "" XXX
+ SG_ RADAR_OBJECT_296_BIT_33 : 33|1@1+ (1,0) [0|1] "" XXX
+ SG_ MOVING : 35|2@0+ (1,0) [0|3] "" XXX
+ SG_ REL_SPEED : 47|12@0- (0.0247,0) [-51|51] "m/s" XXX
+ SG_ MEASURED : 48|1@1+ (1,0) [0|1] "" XXX
+ SG_ RADAR_OBJECT_296_BITS_49_51 : 49|3@1+ (1,0) [0|7] "" XXX
  SG_ TENTATIVE_CHECKSUM : 56|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 662 "Tentative bus 2 radar/object frame. High-entropy payload with byte0 rolling counter and checksum-like byte7; physical signal layout is not decoded.";
+CM_ BO_ 662 "Bus 2. Radar object slot 6, 20 Hz. DISTANCE raw 65535 means empty.";
+CM_ SG_ 662 LATERAL "Positive to the right. Scale known to about 15 percent.";
 
 BO_ 663 LS600H_RADAR_OBJECT_297: 8 XXX
  SG_ RADAR_COUNTER : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_297_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_297_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_297_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_297_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_297_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_297_BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
+ SG_ DISTANCE : 15|16@0+ (0.005,0) [0|327] "m" XXX
+ SG_ LATERAL : 31|12@0- (0.02,0) [-41|41] "m" XXX
+ SG_ IN_PATH : 32|1@1+ (1,0) [0|1] "" XXX
+ SG_ RADAR_OBJECT_297_BIT_33 : 33|1@1+ (1,0) [0|1] "" XXX
+ SG_ MOVING : 35|2@0+ (1,0) [0|3] "" XXX
+ SG_ REL_SPEED : 47|12@0- (0.0247,0) [-51|51] "m/s" XXX
+ SG_ MEASURED : 48|1@1+ (1,0) [0|1] "" XXX
+ SG_ RADAR_OBJECT_297_BITS_49_51 : 49|3@1+ (1,0) [0|7] "" XXX
  SG_ TENTATIVE_CHECKSUM : 56|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 663 "Tentative bus 2 radar/object frame. High-entropy payload with byte0 rolling counter and checksum-like byte7; physical signal layout is not decoded.";
+CM_ BO_ 663 "Bus 2. Radar object slot 7, 20 Hz. DISTANCE raw 65535 means empty.";
+CM_ SG_ 663 LATERAL "Positive to the right. Scale known to about 15 percent.";
 
 BO_ 688 LS600H_RADAR_OBJECT_STATUS_2B0: 8 XXX
  SG_ RADAR_COUNTER : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_STATUS_2B0_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_STATUS_2B0_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_STATUS_2B0_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_STATUS_2B0_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
+ SG_ SLOT_0_REL_ACCEL : 15|8@0- (0.04,0) [-5.2|5.1] "m/s^2" XXX
+ SG_ SLOT_0_IN_PATH_SCORE : 23|8@0+ (1,0) [0|100] "" XXX
+ SG_ SLOT_1_REL_ACCEL : 31|8@0- (0.04,0) [-5.2|5.1] "m/s^2" XXX
+ SG_ SLOT_1_IN_PATH_SCORE : 39|8@0+ (1,0) [0|100] "" XXX
  SG_ RADAR_OBJECT_STATUS_2B0_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
  SG_ RADAR_OBJECT_STATUS_2B0_BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
  SG_ TENTATIVE_CHECKSUM : 56|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 688 "Tentative bus 2 radar object status/score/classification frame. Changes with object/standstill events; physical signal layout is not decoded.";
+CM_ BO_ 688 "Bus 2. Relative acceleration and in-path score for radar object slots 0 and 1.";
 
 BO_ 689 LS600H_RADAR_OBJECT_STATUS_2B1: 8 XXX
  SG_ RADAR_COUNTER : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_STATUS_2B1_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_STATUS_2B1_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_STATUS_2B1_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_STATUS_2B1_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
+ SG_ SLOT_2_REL_ACCEL : 15|8@0- (0.04,0) [-5.2|5.1] "m/s^2" XXX
+ SG_ SLOT_2_IN_PATH_SCORE : 23|8@0+ (1,0) [0|100] "" XXX
+ SG_ SLOT_3_REL_ACCEL : 31|8@0- (0.04,0) [-5.2|5.1] "m/s^2" XXX
+ SG_ SLOT_3_IN_PATH_SCORE : 39|8@0+ (1,0) [0|100] "" XXX
  SG_ RADAR_OBJECT_STATUS_2B1_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
  SG_ RADAR_OBJECT_STATUS_2B1_BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
  SG_ TENTATIVE_CHECKSUM : 56|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 689 "Tentative bus 2 radar object status/score/classification frame. Changes with object/standstill events; physical signal layout is not decoded.";
+CM_ BO_ 689 "Bus 2. Relative acceleration and in-path score for radar object slots 2 and 3.";
 
 BO_ 690 LS600H_RADAR_OBJECT_STATUS_2B2: 8 XXX
  SG_ RADAR_COUNTER : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_STATUS_2B2_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_STATUS_2B2_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_STATUS_2B2_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_STATUS_2B2_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
+ SG_ SLOT_4_REL_ACCEL : 15|8@0- (0.04,0) [-5.2|5.1] "m/s^2" XXX
+ SG_ SLOT_4_IN_PATH_SCORE : 23|8@0+ (1,0) [0|100] "" XXX
+ SG_ SLOT_5_REL_ACCEL : 31|8@0- (0.04,0) [-5.2|5.1] "m/s^2" XXX
+ SG_ SLOT_5_IN_PATH_SCORE : 39|8@0+ (1,0) [0|100] "" XXX
  SG_ RADAR_OBJECT_STATUS_2B2_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
  SG_ RADAR_OBJECT_STATUS_2B2_BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
  SG_ TENTATIVE_CHECKSUM : 56|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 690 "Tentative bus 2 radar object status/score/classification frame. Changes with object/standstill events; physical signal layout is not decoded.";
+CM_ BO_ 690 "Bus 2. Relative acceleration and in-path score for radar object slots 4 and 5.";
 
 BO_ 691 LS600H_RADAR_OBJECT_STATUS_2B3: 8 XXX
  SG_ RADAR_COUNTER : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_STATUS_2B3_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_STATUS_2B3_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_STATUS_2B3_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_OBJECT_STATUS_2B3_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
+ SG_ SLOT_6_REL_ACCEL : 15|8@0- (0.04,0) [-5.2|5.1] "m/s^2" XXX
+ SG_ SLOT_6_IN_PATH_SCORE : 23|8@0+ (1,0) [0|100] "" XXX
+ SG_ SLOT_7_REL_ACCEL : 31|8@0- (0.04,0) [-5.2|5.1] "m/s^2" XXX
+ SG_ SLOT_7_IN_PATH_SCORE : 39|8@0+ (1,0) [0|100] "" XXX
  SG_ RADAR_OBJECT_STATUS_2B3_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
  SG_ RADAR_OBJECT_STATUS_2B3_BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
  SG_ TENTATIVE_CHECKSUM : 56|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 691 "Tentative bus 2 radar object status/score/classification frame. Changes with object/standstill events; physical signal layout is not decoded.";
+CM_ BO_ 691 "Bus 2. Relative acceleration and in-path score for radar object slots 6 and 7.";
 
 BO_ 704 LS600H_RADAR_OBJECT_SUMMARY_2C0: 8 XXX
  SG_ RADAR_COUNTER : 0|8@1+ (1,0) [0|255] "" XXX
@@ -564,15 +591,15 @@ BO_ 705 COMMAND: 8 XXX
 CM_ BO_ 705 "Observed continuously on bus 2 at approximately 10 Hz in route ff528bde139e99de/0000051e--6ae54d23d9 and in ACC comparison routes. Earlier COMMAND/pedal names are still unconfirmed; latest analysis also shows this as a lower-rate radar/object/status candidate, not a proven ACC actuator command.";
 
 BO_ 1392 LS600H_RADAR_STATUS_570: 8 XXX
- SG_ RADAR_STATUS_570_BYTE_0 : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ RADAR_STATUS_570_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
+ SG_ AMBIENT_LIGHT_COPY : 1|10@0+ (1,0) [0|1023] "" XXX
+ SG_ RADAR_STATUS_570_BYTE_0_HIGH : 2|6@1+ (1,0) [0|63] "" XXX
  SG_ RADAR_STATUS_570_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
  SG_ RADAR_STATUS_570_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
  SG_ RADAR_STATUS_570_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
  SG_ RADAR_STATUS_570_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
  SG_ RADAR_STATUS_570_BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
  SG_ TENTATIVE_CHECKSUM : 56|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 1392 "Tentative bus 2 radar/object ECU status frame. Payload states change between approach, standstill hold, and post-stop windows; exact fields are not decoded.";
+CM_ BO_ 1392 "Bus 2. Copy of body states for the radar: light level, reverse (byte 2 bit 5) and drive (byte 2 bit 4).";
 
 BO_ 744 LS600H_2E8: 3 XXX
  SG_ LS600H_2E8_BYTE_0 : 0|8@1+ (1,0) [0|255] "" XXX
@@ -839,25 +866,35 @@ CM_ SG_ 1616 TURN_SIGNALS "Toyota/Lexus steering lever turn-signal state. 1 = le
 CM_ "Additional sustained bus 1 traffic from route 9f2573520aa994fd/00000004--52b0dd2646.";
 
 BO_ 55 LS600H_037: 4 XXX
- SG_ LS600H_037_BYTE_0 : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_037_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
+ SG_ ENGINE_POWER_RAW : 5|14@0+ (1,0) [0|16383] "" XXX
+ SG_ ENGINE_RUN_STATE : 7|2@0+ (1,0) [0|3] "" XXX
  SG_ LS600H_037_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_037_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 55 "Observed continuously on bus 1 at approximately 21.44 Hz in route 9f2573520aa994fd/00000004--52b0dd2646; layout not yet identified.";
+CM_ BO_ 55 "Engine power and run state.";
+CM_ SG_ 55 ENGINE_POWER_RAW "Follows mechanical engine power, roughly 22 W per bit (estimate).";
+CM_ SG_ 55 ENGINE_RUN_STATE "3 while the engine runs, 0 when off.";
 
 BO_ 57 LS600H_039: 5 XXX
  SG_ ENGINE_TEMP : 0|8@1+ (1,0) [0|255] "degC" XXX
- SG_ LS600H_039_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_039_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
+ SG_ LS600H_039_BYTE_1_BIT_0 : 8|1@1+ (1,0) [0|1] "" XXX
+ SG_ ENGINE_NO_TORQUE : 9|1@1+ (1,0) [0|1] "" XXX
+ SG_ LS600H_039_BYTE_1_HIGH : 10|6@1+ (1,0) [0|63] "" XXX
+ SG_ ENGINE_TORQUE_RAW : 23|8@0+ (1,0) [0|255] "" XXX
  SG_ LS600H_039_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_039_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 57 "Observed continuously on bus 1 at approximately 21.46 Hz in route 9f2573520aa994fd/00000004--52b0dd2646; layout not yet identified.";
+CM_ BO_ 57 "Coolant temperature and engine torque.";
+CM_ SG_ 57 ENGINE_NO_TORQUE "Set while the engine is off or turning without producing power.";
+CM_ SG_ 57 ENGINE_TORQUE_RAW "Follows engine power divided by engine speed while ENGINE_NO_TORQUE is 0.";
 CM_ SG_ 57 ENGINE_TEMP "Likely engine/coolant temperature in Celsius. Observed byte 0 range was 32..88 C and settled around 85..87 C in route 9f2573520aa994fd/00000004--52b0dd2646.";
 
 BO_ 166 BRAKE: 8 XXX
  SG_ BRAKE_AMOUNT : 7|8@0+ (1,0) [0|255] "" XXX
  SG_ BRAKE_FORCE : 23|8@0+ (40,0) [0|10200] "N" XXX
+ SG_ REGEN_BRAKE_ACTIVE : 15|1@0+ (1,0) [0|1] "" XXX
+ SG_ TOTAL_BRAKE_DEMAND_RAW : 47|8@0+ (1,0) [0|255] "" XXX
 CM_ BO_ 166 "Matched by address, DLC, and plausible decoded values to _toyota_2017.dbc; observed continuously on bus 1 at approximately 14.28 Hz in route 9f2573520aa994fd/00000004--52b0dd2646.";
+CM_ SG_ 166 BRAKE_AMOUNT "On LS600h this is the regenerative brake force, a copy of LS600H_128 REGEN_BRAKE_FORCE at lower resolution.";
+CM_ SG_ 166 TOTAL_BRAKE_DEMAND_RAW "Friction plus regenerative braking, about 0.015 m/s^2 per bit (estimate).";
 
 BO_ 176 LS600H_0B0: 8 XXX
  SG_ WHEEL_SPEED_1 : 7|16@0- (0.01,0) [-327.68|327.67] "km/h" XXX
@@ -900,47 +937,39 @@ BO_ 292 LS600H_124: 8 XXX
  SG_ LS600H_124_BYTE_0_LOW : 0|4@1+ (1,0) [0|15] "" XXX
  SG_ CRUISE_ACTIVE : 4|1@1+ (1,0) [0|1] "" XXX
  SG_ LS600H_124_BYTE_0_HIGH : 5|3@1+ (1,0) [0|7] "" XXX
- SG_ LS600H_124_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_124_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_124_BYTE_3_LOW : 24|1@1+ (1,0) [0|1] "" XXX
- SG_ TENTATIVE_CRUISE_INACTIVE : 25|1@1+ (1,0) [0|1] "" XXX
- SG_ LS600H_124_BYTE_3_HIGH : 26|6@1+ (1,0) [0|63] "" XXX
- SG_ LS600H_124_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_124_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_124_BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
+ SG_ MAX_DRIVE_FORCE_RAW : 12|13@0+ (1,0) [0|8191] "" XXX
+ SG_ LS600H_124_BYTE_1_HIGH : 13|3@1+ (1,0) [0|7] "" XXX
+ SG_ MIN_DRIVE_FORCE_RAW : 31|16@0- (1,0) [-32768|32767] "" XXX
+ SG_ DRIVE_FORCE_REQUEST_RAW : 47|16@0- (1,0) [-32768|32767] "" XXX
  SG_ LS600H_124_BYTE_7 : 56|8@1+ (1,0) [0|255] "" XXX
 CM_ BO_ 292 "Observed continuously on bus 1 at approximately 5.5 Hz across LS600h routes. Cruise/status frame; not an ACC command frame.";
+CM_ SG_ 292 MAX_DRIVE_FORCE_RAW "Upper limit for DRIVE_FORCE_REQUEST_RAW; falls with speed.";
+CM_ SG_ 292 MIN_DRIVE_FORCE_RAW "Coast or creep force; goes strongly negative with cruise active.";
+CM_ SG_ 292 DRIVE_FORCE_REQUEST_RAW "Requested drive force, about 2 N per bit (estimate).";
 CM_ SG_ 292 CRUISE_ACTIVE "Cruise control active state, byte 0 mask 0x10. Confirmed against multiple cruise on/off windows.";
-CM_ SG_ 292 TENTATIVE_CRUISE_INACTIVE "Unconfirmed raw byte3 mask 0x02. Strong inverse correlation with CRUISE_ACTIVE in available routes.";
 
 BO_ 294 LS600H_126: 8 XXX
- SG_ LS600H_126_BYTE_0 : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ TENTATIVE_DECEL_STATUS_1 : 8|1@1+ (1,0) [0|1] "" XXX
- SG_ TENTATIVE_DECEL_STATUS_2 : 9|1@1+ (1,0) [0|1] "" XXX
- SG_ TENTATIVE_DECEL_STATUS_3 : 10|1@1+ (1,0) [0|1] "" XXX
+ SG_ REGEN_BRAKE_FORCE_RAW : 7|8@0+ (1,0) [0|255] "" XXX
+ SG_ DRIVE_FORCE_A_RAW : 10|11@0- (1,0) [-1024|1023] "" XXX
+ SG_ DRIVE_FORCE_B_RAW : 26|11@0- (1,0) [-1024|1023] "" XXX
  SG_ LS600H_126_BYTE_1_BIT3 : 11|1@1+ (1,0) [0|1] "" XXX
  SG_ TENTATIVE_DECEL_STATUS_4 : 12|1@1+ (1,0) [0|1] "" XXX
  SG_ LS600H_126_BYTE_1_BIT5 : 13|1@1+ (1,0) [0|1] "" XXX
  SG_ TENTATIVE_BRKON_STATUS : 14|1@1+ (1,0) [0|1] "" XXX
  SG_ LS600H_126_BYTE_1_BIT7 : 15|1@1+ (1,0) [0|1] "" XXX
- SG_ LS600H_126_BYTE_2_LOW : 16|7@1+ (1,0) [0|127] "" XXX
- SG_ TENTATIVE_DECEL_STATUS_5 : 23|1@1+ (1,0) [0|1] "" XXX
- SG_ LS600H_126_BYTE_3_LOW : 24|6@1+ (1,0) [0|63] "" XXX
  SG_ GAS_PEDAL_PRESSED : 30|1@1+ (1,0) [0|1] "" XXX
  SG_ LS600H_126_BYTE_3_HIGH : 31|1@1+ (1,0) [0|1] "" XXX
- SG_ LS600H_126_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_126_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_126_BYTE_6_LOW : 48|7@1+ (1,0) [0|127] "" XXX
  SG_ TENTATIVE_CRUISE_ACCEL_ALLOWED : 55|1@1+ (1,0) [0|1] "" XXX
  SG_ LS600H_126_BYTE_7 : 56|8@1+ (1,0) [0|255] "" XXX
+ SG_ LS600H_126_BYTE_3_BITS_3_5 : 27|3@1+ (1,0) [0|7] "" XXX
 CM_ BO_ 294 "Observed continuously on bus 1 at approximately 10.7 Hz across LS600h routes. Pedal/status frame; not an ACC command frame. Some bits are lead/status-correlated in limited data but are not named yet.";
+CM_ SG_ 294 DRIVE_FORCE_A_RAW "Signed drive force. The former TENTATIVE_DECEL_STATUS bits 1, 2, 3 and 5 were bits of this value.";
+CM_ SG_ 294 DRIVE_FORCE_B_RAW "Signed drive force; LS600H_124 DRIVE_FORCE_REQUEST_RAW is 11.85 times this value.";
 CM_ SG_ 294 GAS_PEDAL_PRESSED "Accelerator pedal pressed state, byte 3 mask 0x40.";
-CM_ SG_ 294 TENTATIVE_DECEL_STATUS_1 "Unconfirmed raw byte1 mask 0x01. Correlates with decel/BRKON windows in available routes.";
-CM_ SG_ 294 TENTATIVE_DECEL_STATUS_2 "Unconfirmed raw byte1 mask 0x02. Correlates with decel/BRKON windows in available routes.";
-CM_ SG_ 294 TENTATIVE_DECEL_STATUS_3 "Unconfirmed raw byte1 mask 0x04. Correlates with decel/BRKON windows in available routes.";
 CM_ SG_ 294 TENTATIVE_DECEL_STATUS_4 "Unconfirmed raw byte1 mask 0x10. Correlates with decel/BRKON windows in available routes.";
 CM_ SG_ 294 TENTATIVE_BRKON_STATUS "Unconfirmed raw byte1 mask 0x40. Strongest correlation with VSC1S07 BRKON in available routes.";
-CM_ SG_ 294 TENTATIVE_DECEL_STATUS_5 "Unconfirmed raw byte2 mask 0x80. Correlates with decel/BRKON windows in available routes.";
 CM_ SG_ 294 TENTATIVE_CRUISE_ACCEL_ALLOWED "Unconfirmed raw byte6 mask 0x80. Usually high during cruise and low during BRKON/decel windows.";
 
 BO_ 296 LS600H_128: 8 XXX
@@ -948,11 +977,12 @@ BO_ 296 LS600H_128: 8 XXX
  SG_ LS600H_128_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_128_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_128_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_128_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_128_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
+ SG_ REGEN_BRAKE_FORCE : 35|12@0+ (1,0) [0|4095] "" XXX
+ SG_ LS600H_128_BYTE_4_HIGH : 36|4@1+ (1,0) [0|15] "" XXX
  SG_ LS600H_128_BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_128_BYTE_7 : 56|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 296 "Observed continuously on bus 1 at approximately 10.72 Hz in route 9f2573520aa994fd/00000004--52b0dd2646; layout not yet identified.";
+CM_ BO_ 296 "Regenerative brake force.";
+CM_ SG_ 296 REGEN_BRAKE_FORCE "Raw; 16 times LS600H_126 REGEN_BRAKE_FORCE_RAW.";
 
 BO_ 560 BRAKE_2: 7 XXX
  SG_ BRAKE_PRESSED : 26|1@0+ (1,0) [0|1] "" XXX
@@ -967,13 +997,12 @@ CM_ BO_ 566 "Observed continuously on bus 1 at approximately 7.14 Hz in route 9f
 
 BO_ 580 LS600H_244: 7 XXX
  SG_ LS600H_244_BYTE_0 : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_244_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_244_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
+ SG_ MG2_RPM : 15|16@0- (1,0) [-32768|32767] "rpm" XXX
+ SG_ ACCEL_PEDAL : 47|8@0+ (0.5,0) [0|100] "%" XXX
  SG_ LS600H_244_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_244_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_244_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_244_BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 580 "Observed continuously on bus 1 at approximately 7.46 Hz in route 9f2573520aa994fd/00000004--52b0dd2646; layout not yet identified.";
+CM_ BO_ 580 "Drive motor (MG2) speed and accelerator pedal. MG2 turns 102.1 rpm per km/h in the low reduction gear and 49.8 in the high one.";
 
 BO_ 610 EPS_STATUS: 5 EPS
  SG_ IPAS_STATE : 3|4@0+ (1,0) [0|15] "" XXX
@@ -998,13 +1027,11 @@ CM_ BO_ 620 "Observed continuously on bus 1 at approximately 7.33 Hz in route 9f
 BO_ 640 LS600H_280: 8 XXX
  SG_ LS600H_280_BYTE_0 : 0|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_280_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_280_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_280_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
+ SG_ COAST_FORCE_A_RAW : 23|16@0- (1,0) [-32768|32767] "" XXX
+ SG_ COAST_FORCE_B_RAW : 47|16@0- (1,0) [-32768|32767] "" XXX
  SG_ LS600H_280_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_280_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_280_BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_280_BYTE_7 : 56|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 640 "Observed continuously on bus 1 at approximately 5.49 Hz in route 9f2573520aa994fd/00000004--52b0dd2646; layout not yet identified.";
+CM_ BO_ 640 "Coast and creep drive force, same units as LS600H_124.";
 
 BO_ 710 LS600H_2C6: 3 CAN_Master
  SG_ BRAKE_PRESSED : 1|1@1+ (1,0) [0|1] "" STM32G474_HRR
@@ -1064,21 +1091,29 @@ BO_ 944 LS600H_3B0: 6 XXX
  SG_ LS600H_3B0_BYTE_0 : 0|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_3B0_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_3B0_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_3B0_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
+ SG_ AMBIENT_TEMP : 31|8@0+ (1,-50) [-50|205] "degC" XXX
  SG_ LS600H_3B0_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_3B0_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 944 "Observed continuously on bus 1 at approximately 0.18 Hz in route 9f2573520aa994fd/00000004--52b0dd2646; layout not yet identified.";
+CM_ BO_ 944 "Outside temperature.";
 
 BO_ 948 LS600H_3B4: 8 XXX
  SG_ LS600H_3B4_BYTE_0 : 0|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_3B4_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_3B4_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_3B4_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_3B4_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_3B4_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_3B4_BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
+ SG_ GEAR_LAMP_P : 39|1@0+ (1,0) [0|1] "" XXX
+ SG_ GEAR_LAMP_R : 38|1@0+ (1,0) [0|1] "" XXX
+ SG_ GEAR_LAMP_N : 37|1@0+ (1,0) [0|1] "" XXX
+ SG_ BRAKE_PRESSED : 32|1@0+ (1,0) [0|1] "" XXX
+ SG_ GEAR_LAMP_D : 46|1@0+ (1,0) [0|1] "" XXX
+ SG_ GEAR_LAMP_S : 49|1@0+ (1,0) [0|1] "" XXX
+ SG_ LS600H_3B4_BYTE_4_BITS_1_4 : 33|4@1+ (1,0) [0|15] "" XXX
+ SG_ LS600H_3B4_BYTE_5_LOW : 40|6@1+ (1,0) [0|63] "" XXX
+ SG_ LS600H_3B4_BYTE_5_BIT_7 : 47|1@1+ (1,0) [0|1] "" XXX
+ SG_ LS600H_3B4_BYTE_6_BIT_0 : 48|1@1+ (1,0) [0|1] "" XXX
+ SG_ LS600H_3B4_BYTE_6_HIGH : 50|6@1+ (1,0) [0|63] "" XXX
  SG_ LS600H_3B4_BYTE_7 : 56|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 948 "Observed continuously on bus 1 at approximately 0.19 Hz in route 9f2573520aa994fd/00000004--52b0dd2646; layout not yet identified.";
+CM_ BO_ 948 "Gear indicator lamps and brake pedal, once per second. D stays lit in S.";
 
 BO_ 954 LS600H_3BA: 1 XXX
  SG_ LS600H_3BA_BYTE_0 : 0|8@1+ (1,0) [0|255] "" XXX
@@ -1096,20 +1131,20 @@ CM_ BO_ 956 "Layout from _toyota_2017.dbc, but the GEAR bits stay zero on LS600h
 
 BO_ 968 LS600H_3C8: 6 XXX
  SG_ LS600H_3C8_BYTE_0 : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_3C8_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_3C8_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
+ SG_ ENGINE_TARGET_IDLE_RAW : 15|8@0+ (1,0) [0|255] "" XXX
+ SG_ ENGINE_RPM : 23|8@0+ (32,0) [0|8160] "rpm" XXX
  SG_ LS600H_3C8_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_3C8_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_3C8_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 968 "Observed continuously on bus 1 at approximately 2.68 Hz in route 9f2573520aa994fd/00000004--52b0dd2646; layout not yet identified.";
+CM_ BO_ 968 "Engine speed. The scale matches 0x2C4 on the OBD bus.";
 
 BO_ 975 LS600H_3CF: 5 XXX
  SG_ LS600H_3CF_BYTE_0 : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_3CF_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_3CF_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
+ SG_ AMBIENT_TEMP : 15|8@0- (1,0) [-128|127] "degC" XXX
+ SG_ INTAKE_AIR_TEMP : 23|8@0+ (1,0) [0|255] "degC" XXX
  SG_ LS600H_3CF_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_3CF_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 975 "Observed continuously on bus 1 at approximately 1.34 Hz in route 9f2573520aa994fd/00000004--52b0dd2646; layout not yet identified.";
+CM_ BO_ 975 "Outside and intake air temperature.";
 
 BO_ 1014 BSM: 8 XXX
  SG_ L_ADJACENT : 0|1@0+ (1,0) [0|1] "" XXX
@@ -1161,21 +1196,23 @@ BO_ 1187 LS600H_4A3: 8 XXX
  SG_ LS600H_4A3_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_4A3_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_4A3_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_4A3_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_4A3_BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
+ SG_ DRIVER_TORQUE_RAW : 47|8@0- (1,0) [-128|127] "" XXX
+ SG_ EPS_TORQUE_RAW : 55|8@0- (1,0) [-128|127] "" XXX
  SG_ LS600H_4A3_BYTE_7 : 56|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 1187 "Observed continuously on bus 1 at approximately 0.35 Hz in route 9f2573520aa994fd/00000004--52b0dd2646; layout not yet identified.";
+CM_ BO_ 1187 "Low-rate steering summary. Bytes 1-2 and 3-4 are two steering angles whose exact meaning is not known.";
 
 BO_ 1193 LS600H_4A9: 8 XXX
  SG_ LS600H_4A9_BYTE_0 : 0|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_4A9_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_4A9_BYTE_2 : 16|8@1+ (1,0) [0|255] "" XXX
+ SG_ SUPPLY_VOLTAGE : 23|8@0+ (0.1,0) [0|25.5] "V" XXX
+ SG_ DAMPER_STAGE_0 : 55|4@0+ (1,0) [0|15] "" XXX
+ SG_ DAMPER_STAGE_1 : 51|4@0+ (1,0) [0|15] "" XXX
+ SG_ DAMPER_STAGE_2 : 63|4@0+ (1,0) [0|15] "" XXX
+ SG_ DAMPER_STAGE_3 : 59|4@0+ (1,0) [0|15] "" XXX
  SG_ LS600H_4A9_BYTE_3 : 24|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_4A9_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
  SG_ LS600H_4A9_BYTE_5 : 40|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_4A9_BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_4A9_BYTE_7 : 56|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 1193 "Observed continuously on bus 1 at approximately 0.35 Hz in route 9f2573520aa994fd/00000004--52b0dd2646; layout not yet identified.";
+CM_ BO_ 1193 "Suspension ECU: supply voltage and damper stage per corner (9 at standstill, 2 or 3 while driving). Corner order not known.";
 
 BO_ 1194 LS600H_4AA: 8 XXX
  SG_ LS600H_4AA_BYTE_0 : 0|8@1+ (1,0) [0|255] "" XXX
@@ -1249,7 +1286,9 @@ BO_ 1552 BODY_CONTROL_STATE_2: 8 XXX
  SG_ METER_SLIDER_LOW_BRIGHTNESS : 37|1@0+ (1,0) [0|1] "" XXX
  SG_ METER_SLIDER_DIMMED : 38|1@0+ (1,0) [0|1] "" XXX
  SG_ UNITS : 63|3@0+ (1,0) [1|4] "" XXX
+ SG_ FUEL_CONSUMPTION : 47|16@0+ (0.1,0) [0|30] "L/100km" XXX
 CM_ BO_ 1552 "Matched by address, DLC, and plausible decoded values to _toyota_2017.dbc; observed continuously on bus 1 at approximately 0.36 Hz in route 9f2573520aa994fd/00000004--52b0dd2646.";
+CM_ SG_ 1552 FUEL_CONSUMPTION "Momentary consumption, capped at 30. Raw 65533 and 65535 mean not available, sent at standstill.";
 
 BO_ 1568 BODY_CONTROL_STATE: 8 XXX
  SG_ METER_DIMMED : 38|1@0+ (1,0) [0|1] "" XXX
@@ -1259,7 +1298,9 @@ BO_ 1568 BODY_CONTROL_STATE: 8 XXX
  SG_ DOOR_OPEN_RL : 42|1@0+ (1,0) [0|1] "" XXX
  SG_ DOOR_OPEN_RR : 43|1@0+ (1,0) [0|1] "" XXX
  SG_ DOOR_OPEN_FR : 44|1@0+ (1,0) [0|1] "" XXX
+ SG_ AMBIENT_LIGHT : 17|10@0+ (1,0) [0|1023] "" XXX
 CM_ BO_ 1568 "Matched by address, DLC, and plausible decoded values to _toyota_2017.dbc; observed continuously on bus 1 at approximately 0.60 Hz in route 9f2573520aa994fd/00000004--52b0dd2646.";
+CM_ SG_ 1568 AMBIENT_LIGHT "Light sensor; low is bright (about 30 in summer sun, about 600 at night).";
 
 BO_ 1570 LIGHT_STALK: 8 SCM
  SG_ AUTO_HIGH_BEAM : 37|1@0+ (1,0) [0|1] "" XXX
