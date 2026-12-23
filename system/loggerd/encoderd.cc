@@ -51,6 +51,7 @@ void encoder_thread(EncoderdState *s, const LogCameraInfo &cam_info) {
   VisionIpcClient vipc_client = VisionIpcClient("camerad", cam_info.stream_type, false);
 
   int cur_seg = 0;
+  uint64_t last_eof_us = 0;
   while (!do_exit) {
     if (!vipc_client.connect(false)) {
       util::sleep_for(5);
@@ -89,6 +90,14 @@ void encoder_thread(EncoderdState *s, const LogCameraInfo &cam_info) {
         continue;
       }
       if (do_exit) break;
+
+      // the encoder matches frames by timestamp in us, drop stale frames that would go backwards
+      const uint64_t eof_us = extra.timestamp_eof / 1000;
+      if (eof_us <= last_eof_us) {
+        LOGE("encoder %s dropping stale frame %d", cam_info.thread_name, extra.frame_id);
+        continue;
+      }
+      last_eof_us = eof_us;
 
       // do rotation if required
       const int frames_per_seg = SEGMENT_LENGTH * MAIN_FPS;
