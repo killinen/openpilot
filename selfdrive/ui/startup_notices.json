@@ -1,0 +1,6 @@
+[
+  {
+    "title": "New: gear reading, and a small request",
+    "text": "The gear is now read from the car. openpilot should engage in D and S, and refuse in P, R and N.\n\nWhen ACC holds you at a stop, please move off with the RES lever instead of the gas pedal. That lets us find the RES signal in the logs."
+  }
+]
