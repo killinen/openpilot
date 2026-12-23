@@ -22,6 +22,8 @@ SAMPLE_BUFFER = 4096 # (approx 100ms)
 MAX_VOLUME = 1.0
 MIN_VOLUME = 0.1
 CONTROLS_TIMEOUT = 5 # 5 seconds
+START_ATTEMPTS = 3
+START_RETRY_DELAY = 0.5
 FILTER_DT = 1. / (micd.SAMPLE_RATE / micd.FFT_SAMPLES)
 
 AMBIENT_DB = 30 # DB where MIN_VOLUME is applied
@@ -192,13 +194,27 @@ class Soundd:
     sd._initialize()
     return sd.OutputStream(channels=1, samplerate=SAMPLE_RATE, callback=self.callback, blocksize=SAMPLE_BUFFER)
 
+  def start_stream(self, sd):
+    # starting can time out under heavy load, retry briefly then crash so processNotRunning blocks engagement
+    for attempt in range(START_ATTEMPTS):
+      stream = self.get_stream(sd)
+      try:
+        stream.start()
+        return stream
+      except sd.PortAudioError:
+        cloudlog.exception("soundd failed to start stream")
+        stream.close()
+        if attempt == START_ATTEMPTS - 1:
+          raise
+        time.sleep(START_RETRY_DELAY)
+
   def soundd_thread(self):
     # sounddevice must be imported after forking processes
     import sounddevice as sd
 
     sm = messaging.SubMaster(['controlsState', 'microphone', 'frogpilotControlsState', 'frogpilotPlan'])
 
-    with self.get_stream(sd) as stream:
+    with self.start_stream(sd) as stream:
       rk = Ratekeeper(20)
 
       cloudlog.info(f"soundd stream started: {stream.samplerate=} {stream.channels=} {stream.dtype=} {stream.device=}, {stream.blocksize=}")
@@ -233,8 +249,7 @@ class Soundd:
 
           if self.restart_stream:
             stream.close()
-            stream = self.get_stream(sd)
-            stream.start()
+            stream = self.start_stream(sd)
 
             self.restart_stream = False
 
