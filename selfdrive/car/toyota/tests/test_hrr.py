@@ -9,7 +9,7 @@ from opendbc.can.tests.test_packer_parser import can_list_to_can_capnp
 from openpilot.selfdrive.car.toyota import toyotacan
 from openpilot.selfdrive.car.toyota.carcontroller import CarController
 from openpilot.selfdrive.car.toyota.carstate import (CarState, LS600H_HRR_STATUS_MAX_AGE_FRAMES, LS600H_HRR_TEMPERATURE_MAX_AGE_FRAMES,
-                                                      LS600H_HRR_WRAP_HOLD_MAX_FRAMES, ls600h_eps_faults,
+                                                      LS600H_HRR_WRAP_HOLD_MAX_FRAMES, LS600hAccHold, ls600h_eps_faults,
                                                       ls600h_hrr_ecu_overtemperature,
                                                       ls600h_hrr_steering_valid, ls600h_hrr_wrap_holdover_valid)
 from openpilot.selfdrive.car.toyota.values import CAR, DBC, ToyotaFlags
@@ -127,6 +127,30 @@ def test_ls600h_gear_from_recorded_frames():
   assert gear("0000009021754f") == "drive"  # bad checksum, frame ignored
   assert gear("00000090247551") == "sport"
   assert gear("00000090257552") == "unknown"  # valid checksum, gear never seen
+
+
+def test_ls600h_acc_hold():
+  FOLLOWING, HOLDING, RELEASED = 4, 5, 6
+  acc = LS600hAccHold()
+
+  def run(acc_state, distance, rel_speed, frames=100):
+    for _ in range(frames):
+      acc.update(acc_state, distance, rel_speed)
+    return acc.lead_left
+
+  assert not run(FOLLOWING, 4, 0)
+  assert not run(FOLLOWING, 9, 2)
+  assert not run(HOLDING, 4, 0)
+  assert not run(HOLDING, 5, 1)  # a standing lead flickers by 1 m
+  assert not run(HOLDING, 255, 2)  # no lead
+  assert not run(HOLDING, 6, 1, frames=LS600hAccHold.MIN_FRAMES - 1)
+  assert run(HOLDING, 6, 1, frames=1)
+  assert run(HOLDING, 255, 0)  # stays until the release
+  assert not acc.released
+  assert not run(RELEASED, 9, 2)
+  assert acc.released
+  assert not run(HOLDING, 9, 2)  # the next stop starts over
+  assert not acc.released
 
 
 def test_ls600h_hrr_wrap_holdover_requirements():

@@ -1000,6 +1000,24 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.LOW, VisualAlert.none, AudibleAlert.none, 0.2, creation_delay=0.5),
   },
 
+  # A guess from the ACC state and the lead: the car's own prompt has not been found on CAN
+  EventName.accWaitingForDriver: {
+    ET.PERMANENT: Alert(
+      "ACC Waiting for You?",
+      "Lead has left, ACC is still holding",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.none, AudibleAlert.prompt, 0.2),
+  },
+
+  # The car reports this for only 0.1 to 0.7 s
+  EventName.accReleased: {
+    ET.PERMANENT: Alert(
+      "ACC Released",
+      "Start confirmed, ACC is moving off",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.none, AudibleAlert.none, 2.),
+  },
+
   EventName.hrrEcuHighTemp: {
     ET.WARNING: Alert(
       "HRR ECU High Temperature",

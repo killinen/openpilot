@@ -203,6 +203,11 @@ class CarInterface(CarInterfaceBase):
     if self.CP.carFingerprint in HRR_CAR and self.CS.ls600h_hrr_ecu_overtemperature:
       events.add(EventName.hrrEcuHighTemp)
 
+    if self.CS.ls600h_acc_hold.lead_left:
+      events.add(EventName.accWaitingForDriver)
+    if self.CS.ls600h_acc_hold.released:
+      events.add(EventName.accReleased)
+
     if self.CP.openpilotLongitudinalControl:
       if ret.cruiseState.standstill and not ret.brakePressed and not self.CP.enableGasInterceptor:
         events.add(EventName.resumeRequired)

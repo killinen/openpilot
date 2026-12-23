@@ -1,6 +1,10 @@
 [
   {
-    "title": "New: gear reading, and a small request",
-    "text": "The gear is now read from the car. openpilot should engage in D and S, and refuse in P, R and N.\n\nWhen ACC holds you at a stop, please move off with the RES lever instead of the gas pedal. That lets us find the RES signal in the logs."
+    "title": "Hello sir!",
+    "text": "This screen tells you what is new after an update. Tap \"Got it\" and it stays away.\n\nFixed: two crashes that could stop the video recording or the alert sounds for the rest of a drive."
+  },
+  {
+    "title": "New alerts at ACC stops",
+    "text": "\"ACC Waiting for You?\" shows when the car ahead drives off and ACC still holds you at the stop. This is our guess.\n\nPlease check if the dash asks you to confirm at the same time. That helps us find the car's own signal.\n\n\"ACC Released\" shows when ACC starts moving off.\n\nMerry Christmas and a Happy New Year!"
   }
 ]

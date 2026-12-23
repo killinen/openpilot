@@ -67,6 +67,35 @@ def ls600h_hrr_ecu_overtemperature(status, age_frames):
   )
 
 
+class LS600hAccHold:
+  """Follows an ACC stop. lead_left: the lead drove off and ACC still holds the car. released: ACC accepted the start."""
+  ACC_HOLDING = 5
+  ACC_RELEASED = 6
+  NO_LEAD = 255  # m
+  MIN_DISTANCE = 2  # m, the distance of a standing lead flickers by 1 m
+  MIN_FRAMES = round(0.2 / DT_CTRL)
+
+  def __init__(self):
+    self.released = False
+    self.reset()
+
+  def reset(self):
+    self.closest = self.NO_LEAD
+    self.frames = 0
+    self.lead_left = False
+
+  def update(self, acc_state, distance, rel_speed):
+    self.released = acc_state == self.ACC_RELEASED
+    if acc_state != self.ACC_HOLDING:
+      self.reset()
+      return
+
+    self.closest = min(self.closest, distance)
+    leaving = distance != self.NO_LEAD and distance >= self.closest + self.MIN_DISTANCE and rel_speed > 0
+    self.frames = self.frames + 1 if leaving else 0
+    self.lead_left |= self.frames >= self.MIN_FRAMES
+
+
 def ls600h_eps_faults(sensor):
   """(temporary, permanent) EPS fault from STEER_TORQUE_SENSOR byte 0.
 
@@ -124,6 +153,7 @@ class CarState(CarStateBase):
     self.ls600h_last_valid_hrr_angle = None
     self.ls600h_hrr_temperature_age_frames = LS600H_HRR_TEMPERATURE_MAX_AGE_FRAMES + 1
     self.ls600h_hrr_ecu_overtemperature = False
+    self.ls600h_acc_hold = LS600hAccHold()
     self.ls600h_angle_shadow = HrrAngleShadow()
     self.ls600h_angle_shadow_failed = False
 
@@ -241,6 +271,9 @@ class CarState(CarStateBase):
     cruise_active = bool(cp_body.vl["LS600H_124"]["CRUISE_ACTIVE"])
     ret.cruiseState.available = cruise_active
     ret.cruiseState.enabled = cruise_active
+
+    lead = cp.vl["LS600H_LEAD_INFO"]
+    self.ls600h_acc_hold.update(cp_body.vl["LS600H_32A"]["ACC_STATE"], lead["LEAD_LONG_DIST"], lead["LEAD_REL_SPEED"])
 
     self.gvc = cp.vl["VSC1S07"]["GVC"]
     # The LS-specific frame currently exposes only active/inactive, not Toyota's full CRUISE_STATE enum.
@@ -482,6 +515,7 @@ class CarState(CarStateBase):
         ("STEER_TORQUE_SENSOR", 50),
         ("STEERING_LEVERS", 0.15),
         ("VSC1S07", 20),
+        ("LS600H_LEAD_INFO", 0),  # only for alerts, so it may be missing
       ]
       return CANParser(DBC[CP.carFingerprint]["pt"], messages, 0)
 
@@ -563,6 +597,7 @@ class CarState(CarStateBase):
         ("LS600H_120", 10),
         ("LS600H_124", 5),
         ("LS600H_126", 10),
+        ("LS600H_32A", 0),  # only for alerts, so it may be missing
         ("BODY_CONTROL_STATE", 0.5),
       ]
       return CANParser(DBC[CP.carFingerprint]["pt"], messages, 1)

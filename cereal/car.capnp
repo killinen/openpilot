@@ -121,6 +121,8 @@ struct CarEvent @0x9b1657f34caf3ad3 {
     trqiNonDisengageError @123;
     trqiLimit @124;
     hrrEcuHighTemp @125;
+    accWaitingForDriver @126;
+    accReleased @127;
 
     radarCanErrorDEPRECATED @15;
     communityFeatureDisallowedDEPRECATED @62;

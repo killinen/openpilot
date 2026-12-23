@@ -1041,9 +1041,12 @@ CM_ BO_ 710 "Brake interlock input watched by HRR CANCTR. Panda forwards the unc
 CM_ SG_ 710 BRAKE_PRESSED "When 1 in a fresh 0x2C6 frame, HRR CANCTR disengages torque output and opens REL/RELE. Missing or stale 0x2C6 also keeps the interlock active.";
 
 BO_ 810 LS600H_32A: 2 XXX
- SG_ LS600H_32A_BYTE_0 : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_32A_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 810 "Observed continuously on bus 1 at approximately 3.57 Hz in route 9f2573520aa994fd/00000004--52b0dd2646; layout not yet identified.";
+ SG_ LS600H_32A_BYTE_0_LOW : 0|5@1+ (1,0) [0|31] "" XXX
+ SG_ ACC_STATE : 7|3@0+ (1,0) [0|7] "" XXX
+ SG_ CHECKSUM : 15|8@0+ (1,0) [0|255] "" XXX
+CM_ BO_ 810 "Bus 1. Toyota checksum in byte 1.";
+CM_ SG_ 810 ACC_STATE "HOLDING lasts until the driver confirms moving off, whether or not the lead has left. RELEASED is brief, then FOLLOWING again.";
+VAL_ 810 ACC_STATE 0 "OFF" 4 "FOLLOWING" 5 "HOLDING" 6 "RELEASED" ;
 
 BO_ 812 LS600H_32C: 2 XXX
  SG_ LS600H_32C_BYTE_0 : 0|8@1+ (1,0) [0|255] "" XXX
