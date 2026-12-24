@@ -95,13 +95,14 @@ def test_small_gap_keeps_nominal_slew(tmp_path, monkeypatch):
   assert demand(messages) == 221  # 304 > 300 boosts
 
 
-DRIVER_FLAGS = [dict(pressed=True), dict(requested=True), dict(pending=True)]
+DRIVER_FLAGS = [dict(pressed=True), dict(requested=True)]
+CONFIRM = 6  # frames, CATCHUP_DRIVER_CONFIRM_FRAMES
 
 
 @pytest.mark.parametrize('sign', [-1, 1])
 @pytest.mark.parametrize('driver', DRIVER_FLAGS)
 def test_driver_flags_block_catchup_both_ways_with_holdoff(tmp_path, monkeypatch, driver, sign):
-  # Passthrough active (steeringPressed), requested or pending: nominal slew for unwind and
+  # Passthrough active (steeringPressed) or requested: at once, nominal slew for unwind and
   # windup, at any speed, until the hold-off has run out.
   _, values, module = controller_modules(tmp_path, monkeypatch, b'1')
   holdoff = values.TrqiSteerLimitParams.CATCHUP_HOLDOFF_FRAMES
@@ -114,6 +115,30 @@ def test_driver_flags_block_catchup_both_ways_with_holdoff(tmp_path, monkeypatch
     assert outputs[holdoff - 1] == outputs[holdoff - 2] - sign*15
   controller = settled(module, 0)
   assert run(controller, sign*1.0, 1, v_ego=8.0, **driver) == [sign*6]
+
+
+@pytest.mark.parametrize('kw', [dict(pending=True), dict(snr_diff_mv=600.0), dict(pending=True, snr_diff_mv=600.0)])
+def test_short_sensor_spike_keeps_catchup(tmp_path, monkeypatch, kw):
+  # A jumping wheel trips the unconfirmed signals for a few frames. Repeated spikes don't add up.
+  _, values, module = controller_modules(tmp_path, monkeypatch, b'1')
+  assert values.TrqiSteerLimitParams.CATCHUP_DRIVER_CONFIRM_FRAMES == CONFIRM
+  controller = settled(module, 0)
+  outputs = []
+  for _ in range(3):
+    outputs += run(controller, 1.2, CONFIRM - 1, **kw) + run(controller, 1.2, 1)
+  assert outputs == [15*(i + 1) for i in range(3*CONFIRM)]
+
+
+@pytest.mark.parametrize('sign', [-1, 1])
+def test_lasting_pending_blocks_both_ways_with_holdoff(tmp_path, monkeypatch, sign):
+  _, values, module = controller_modules(tmp_path, monkeypatch, b'1')
+  holdoff = values.TrqiSteerLimitParams.CATCHUP_HOLDOFF_FRAMES
+  for start, target, first in ((1000, -1.0, -1), (0, 1.2, 1)):
+    controller = settled(module, sign*start)
+    outputs = run(controller, sign*target, CONFIRM, v_ego=8.0, pending=True)
+    outputs += run(controller, sign*target, holdoff, v_ego=8.0)
+    steps = [(b-a)*sign*first for a, b in zip([sign*start, *outputs], outputs, strict=False)]
+    assert steps == [15]*(CONFIRM - 1) + [6]*holdoff + [15]
 
 
 @pytest.mark.parametrize('sign', [-1, 1])
@@ -131,14 +156,17 @@ def test_analog_only_driver_estimate_keeps_low_speed_unwind(tmp_path, monkeypatc
   assert all(abs(st) <= 6 for st in steps[crossed + 1:])
   # Above the speed limit the analog estimate blocks unwind too.
   controller = settled(module, sign*1000)
-  assert run(controller, -sign*1.0, 1, v_ego=limit + 1.0, snr_diff_mv=200.0) == [sign*994]
+  outputs = run(controller, -sign*1.0, CONFIRM, v_ego=limit + 1.0, snr_diff_mv=200.0)
+  assert outputs[-1] == outputs[-2] - sign*6
 
 
 @pytest.mark.parametrize('mv,step', [(169.0, 15), (170.0, 6)])
 def test_analog_threshold_blocks_windup(tmp_path, monkeypatch, mv, step):
   _, _, module = controller_modules(tmp_path, monkeypatch, b'1')
   controller = settled(module, 0)
-  assert run(controller, 1.0, 1, v_ego=12.0, snr_diff_mv=mv) == [step]
+  outputs = run(controller, 1.0, CONFIRM, v_ego=12.0, snr_diff_mv=mv)
+  assert outputs[:-1] == [15*(i + 1) for i in range(CONFIRM - 1)]
+  assert outputs[-1] - outputs[-2] == step
 
 
 LANE_SIGNALS = [dict(left_blinker=True), dict(right_blinker=True), dict(lane_change_left=True), dict(lane_change_right=True)]

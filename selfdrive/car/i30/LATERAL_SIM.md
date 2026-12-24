@@ -49,6 +49,10 @@ helps one usually costs the other.
   |applied| < 0.75 Nm and desired lateral accel > 0.5 m/s². Prompted by a hold-then-snap limit cycle in
   a long curve (00000665 at 480 s). With the planner term at 40–95 km/h: big snaps −32%, straight twitch
   and tracking unchanged, request lag +7%. Not yet confirmed on drives.
+- **2026-12-24:** unwind catch-up from a 1 Nm lag in curves (`CATCHUP_UNWIND_*`), together with a 60 ms
+  confirm time on the driver gate (`CATCHUP_DRIVER_CONFIRM_FRAMES`). The simulator has no driver gate, so
+  it flattered the car: with a stand-in gate matched to 0000068a, the two changes give curve error −9 to
+  −17%, p99.9 error −36 to −53%, big snaps −4 to −6%, wiggles unchanged. Not yet confirmed on drives.
 - **2026-12-13:** angle control over TRQI was not adopted. Every angle-loop tuning traded calm against
   tracking: soft gains tracked worse (+27% error, ~2.5× drift events), stiff gains hunted on the EPS
   friction (up to 2× torque jitter). The limit is the EPS stick-slip, not the control variable.

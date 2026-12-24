@@ -74,11 +74,47 @@ def test_engage_ramp_is_nominal(tmp_path, monkeypatch):
   assert steps(0, out)[:10] == [6]*10
 
 
-@pytest.mark.parametrize('kw', [dict(lane_change=True), dict(pressed=True), dict(snr_diff_mv=200.0)])
+@pytest.mark.parametrize('kw', [dict(lane_change=True), dict(pressed=True), dict(requested=True)])
 def test_lane_change_and_driver_keep_nominal(tmp_path, monkeypatch, kw):
   _, _, module = controller_modules(tmp_path, monkeypatch, b'1')
   controller = settled(module, 50, CURVE)
   assert steps(50, run(controller, 0.0, 3, CURVE, **kw)) == [-6]*3
+
+
+@pytest.mark.parametrize('kw', [dict(pending=True), dict(snr_diff_mv=200.0)])
+def test_unconfirmed_driver_signal_must_last(tmp_path, monkeypatch, kw):
+  _, values, module = controller_modules(tmp_path, monkeypatch, b'1')
+  confirm = values.TrqiSteerLimitParams.CATCHUP_DRIVER_CONFIRM_FRAMES
+  controller = settled(module, 50, CURVE)
+  assert steps(50, run(controller, 0.0, confirm + 2, CURVE, **kw)) == [-2]*(confirm - 1) + [-6]*3
+
+
+@pytest.mark.parametrize('sign', [-1, 1])
+def test_curve_exit_unwinds_early_then_slows(tmp_path, monkeypatch, sign):
+  _, values, module = controller_modules(tmp_path, monkeypatch, b'1')
+  limits = values.TrqiSteerLimitParams
+  controller = settled(module, sign*250, sign*CURVE)
+  out = run(controller, 0.0, 120, sign*CURVE)  # gap 250 < CATCHUP_GAP
+  for prev, step in zip([sign*250, *out], steps(sign*250, out), strict=False):
+    prev = abs(prev)
+    fast = prev > limits.CATCHUP_UNWIND_MIN_TQ
+    expected = 15 if fast else 6 if prev >= limits.NEAR_ZERO_ZONE else min(2, prev)
+    assert step == -sign*expected
+  assert out[-1] == 0
+
+
+@pytest.mark.parametrize('start,target,curvature,kw', [
+  (400, 0.30, CURVE, {}),                      # lag of exactly 100 does not boost
+  (400, 0.15, 0.45 * CURVE, {}),               # near-straight road
+  (400, 0.65, CURVE, {}),                      # windup keeps the 300 threshold
+  (400, 0.15, CURVE, dict(lane_change=True)),
+  (400, 0.15, CURVE, dict(pressed=True)),
+  (400, 0.15, CURVE, dict(requested=True)),
+])
+def test_early_unwind_only_in_hands_off_curves(tmp_path, monkeypatch, start, target, curvature, kw):
+  _, _, module = controller_modules(tmp_path, monkeypatch, b'1')
+  controller = settled(module, start, curvature)
+  assert abs(run(controller, target, 1, curvature, **kw)[0] - start) == 6
 
 
 def test_setpoint_is_low_passed(tmp_path, monkeypatch):

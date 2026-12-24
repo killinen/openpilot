@@ -132,6 +132,8 @@ class CarController(CarControllerBase):
     self.trqi_lat_active_frames = 0
     self.trqi_driver_holdoff = 0  # pressed / passthrough requested / pending flags
     self.trqi_analog_holdoff = 0  # analog SNR difference only
+    self.trqi_pending_frames = 0  # consecutive frames, see CATCHUP_DRIVER_CONFIRM_FRAMES
+    self.trqi_analog_frames = 0
     self.trqi_lane_change_holdoff = 0
     self.trqi_lane_change_gated = False
     self.trqi_catchup_active = False
@@ -160,11 +162,17 @@ class CarController(CarControllerBase):
 
     # Driver on the wheel: firmware passthrough active (steeringPressed), requested or
     # confirming. The analog SNR difference above the host threshold is tracked separately,
-    # because it also rises with EPS load (see CATCHUP_ANALOG_UNWIND_MAX_SPEED).
+    # because it also rises with EPS load (see CATCHUP_ANALOG_UNWIND_MAX_SPEED). The two
+    # unconfirmed signals must last, because a jumping wheel trips them for a few frames.
+    confirm = TrqiSteerLimitParams.CATCHUP_DRIVER_CONFIRM_FRAMES
+    pending = bool(getattr(CS, "trqi_snr_passthrough_pending", False))
+    analog = getattr(CS, "trqi_snr_diff_mv", 0.0) >= TrqiSteerLimitParams.CATCHUP_DRIVER_MV
+    self.trqi_pending_frames = min(self.trqi_pending_frames + 1, confirm) if pending else 0
+    self.trqi_analog_frames = min(self.trqi_analog_frames + 1, confirm) if analog else 0
     driver_flags = bool(CS.out.steeringPressed) or \
       bool(getattr(CS, "trqi_snr_passthrough_requested", False)) or \
-      bool(getattr(CS, "trqi_snr_passthrough_pending", False))
-    driver_analog = getattr(CS, "trqi_snr_diff_mv", 0.0) >= TrqiSteerLimitParams.CATCHUP_DRIVER_MV
+      self.trqi_pending_frames >= confirm
+    driver_analog = self.trqi_analog_frames >= confirm
     if driver_flags:
       self.trqi_driver_holdoff = TrqiSteerLimitParams.CATCHUP_HOLDOFF_FRAMES
     elif self.trqi_driver_holdoff > 0:
@@ -222,9 +230,14 @@ class CarController(CarControllerBase):
         alpha = TRQI_ALPHA
         filtered_trqi_tq = lowpass_filter(requested_trqi_tq, self.last_trqi_tq, alpha)
 
-        gap = abs(filtered_trqi_tq - self.last_trqi_tq) > TrqiSteerLimitParams.CATCHUP_GAP
+        lag = abs(filtered_trqi_tq - self.last_trqi_tq)
+        gap = lag > TrqiSteerLimitParams.CATCHUP_GAP
+        curve_exit = lag > TrqiSteerLimitParams.CATCHUP_UNWIND_GAP and \
+          abs(self.last_trqi_tq) > TrqiSteerLimitParams.CATCHUP_UNWIND_MIN_TQ and \
+          abs(self.trqi_setpoint_lp) > TrqiSteerLimitParams.CATCHUP_UNWIND_MIN_LAT_ACCEL
         delta_up = delta_down = None
-        if gap and self.trqi_catchup_allowed(CS.out.vEgo, windup=False):
+        # delta_down only applies toward zero, so curve_exit never speeds up a windup.
+        if (gap or curve_exit) and self.trqi_catchup_allowed(CS.out.vEgo, windup=False):
           delta_down = TrqiSteerLimitParams.CATCHUP_DELTA
         if gap and self.trqi_catchup_allowed(CS.out.vEgo, windup=True):
           delta_up = interp(CS.out.vEgo, TrqiSteerLimitParams.CATCHUP_WINDUP_FADE_BP,

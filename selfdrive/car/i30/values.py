@@ -86,6 +86,11 @@ class TrqiSteerLimitParams:  # controls running @ 100hz
   # threshold. CATCHUP_ENGAGE_FRAMES keeps the engage ramp at the nominal slew.
   CATCHUP_DRIVER_MV = 170.0
   CATCHUP_HOLDOFF_FRAMES = 100
+  # The analog difference and the firmware's pending flag must last this long to count as the
+  # driver. When the wheel sticks and jumps, its inertia makes 20-40 ms spikes on the sensor;
+  # on 0000068a they held catch-up off for 45% of hands-off curve time. Passthrough active and
+  # requested (set by the firmware after its own 150 ms check) still count at once.
+  CATCHUP_DRIVER_CONFIRM_FRAMES = 6  # 60 ms, three TRQI messages
   # A driver gate held only by the analog SNR estimate (no pressed or passthrough
   # requested/pending/active flag in the hold-off) still allows catch-up unwind toward
   # zero below CATCHUP_ANALOG_UNWIND_MAX_SPEED (m/s, 60 km/h). The estimate rises about
@@ -109,6 +114,13 @@ class TrqiSteerLimitParams:  # controls running @ 100hz
   # unwind keeps CATCHUP_DELTA. A precaution against fast highway torque build-up: on the
   # 2026-11-20 drive it changed 1 of 132 ordinary highway curve entries, by at most 0.18 Nm.
   CATCHUP_WINDUP_FADE_BP = [19.44, 25.0]
+  # Curve exits: unwind catch-up already starts at a CATCHUP_UNWIND_GAP lag while the desired
+  # lateral accel exceeds CATCHUP_UNWIND_MIN_LAT_ACCEL and the applied command is above
+  # CATCHUP_UNWIND_MIN_TQ, so the torque still slows down before the near-zero zone below.
+  # On 0000068a the car left tight curves 0.38 s late.
+  CATCHUP_UNWIND_GAP = 100.0
+  CATCHUP_UNWIND_MIN_TQ = 150.0
+  CATCHUP_UNWIND_MIN_LAT_ACCEL = 0.5  # m/s^2
   # Near-zero slow slew in curves: while the last applied command is within
   # NEAR_ZERO_ZONE Ncm of zero and the desired lateral accel (curvature * v^2, low-passed
   # like the torque controller's setpoint) exceeds NEAR_ZERO_MIN_LAT_ACCEL, both directions

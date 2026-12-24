@@ -62,8 +62,9 @@ Catch-up is blocked:
 
 - during the first `CATCHUP_ENGAGE_FRAMES` (1 s) of lateral control, so the engage ramp is unchanged;
 - while the driver touches the wheel, and for `CATCHUP_HOLDOFF_FRAMES` (1 s) afterwards.
-  SNR passthrough active (`steeringPressed`), requested or pending blocks both directions
-  at any speed. The firmware-identical `|SNR1-SNR2+95 mV|` at or above 170 mV (about
+  SNR passthrough active (`steeringPressed`) or requested blocks both directions at any
+  speed, at once. Pending does the same once it has lasted `CATCHUP_DRIVER_CONFIRM_FRAMES`
+  (60 ms), and the analog estimate below needs the same time (added 2026-12-24). The firmware-identical `|SNR1-SNR2+95 mV|` at or above 170 mV (about
   0.5 Nm, read from `TRQI_VoltageStatus`) blocks windup. On its own, with no flag in the
   hold-off, it still allows unwind toward zero below 60 km/h
   (`CATCHUP_ANALOG_UNWIND_MAX_SPEED`, added 2026-11-20). That estimate rises about
@@ -82,7 +83,18 @@ Catch-up is blocked:
 Windup catch-up also fades with speed (2026-11-20). It is 15 Ncm/frame up to 70 km/h,
 then falls linearly to the nominal 6 at 90 km/h (`CATCHUP_WINDUP_FADE_BP`). Unwind keeps 15.
 
-Why: on the 575 km highway drive of 2026-11-20 (0000063e-00000640), catch-up fired in 45
+Curve exits (2026-12-24): unwind catch-up already starts at a 1 Nm lag
+(`CATCHUP_UNWIND_GAP`) while the desired lateral accel is above 0.5 m/s^2 and the applied
+command above 1.5 Nm. Below that the nominal slew and then the near-zero slow slew finish
+the move. Every block listed above still applies.
+
+Why: on 0000068a (tight 45-60 km/h curves) the car left curves about 0.38 s late. The wheel
+sticks and jumps, and its inertia then makes 20-40 ms spikes on the driver-torque sensor.
+Those held catch-up off for 45% of hands-off curve time and 69% of the moments it was needed.
+With the 60 ms requirement the offline replay gives 1% and 5%, and all 8 driver takeovers
+were still seen at least 90 ms before passthrough. Not yet confirmed on drives.
+
+Why the lane-change gate: on the 575 km highway drive of 2026-11-20 (0000063e-00000640), catch-up fired in 45
 of 46 lane changes. The 90th-percentile lane-change lateral jerk was 5.4 m/s^3 (wheel) and
 5.9 (yaw), against 2.9 / 3.2 before catch-up. In a replay of the logged commands, the
 physical blinker plus 1 s left fast steps in 4 of the 46; the model state removes those.
