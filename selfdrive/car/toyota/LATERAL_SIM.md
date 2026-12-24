@@ -10,9 +10,10 @@ what it has decided.
 - **HRR carcontroller:** low-pass α 0.3, rate limits 8.2 / 12.2 Ncm per frame, ±800 Ncm.
 - **HRR firmware v0.1.1:** linear torque-sensor emulation in 0.1° steps, no filter.
 - **OEM EPS assist map:** fitted from `steeringTorque` and `steeringTorqueEps`.
-- **Rack:** elastic (Dahl) friction, damping and speed-dependent aligning stiffness, with a disturbance
-  bias for each window. The delay from command to wheel is 70 ms (50-90 ms across the variants). Until
-  2026-12-22 this was pure Coulomb friction and 30 ms.
+- **Rack:** elastic friction in two parts (stiff, and soft that winds up before it slips), damping,
+  speed-dependent aligning stiffness and road tilt, with a disturbance bias for each window. The delay from
+  command to wheel is 50-100 ms across the variants. Until 2026-12-24 the friction had one elastic part and there
+  was no road tilt; until 2026-12-22 it was pure Coulomb friction and 30 ms.
 - **Measurement:** the openpilot `VehicleModel`.
 - **Planner (optional, 2026-12-13):** the logged setpoint is corrected by how the model reacts to
   tracking error: −0.9/s on the heading integral and +0.5/s² on its double integral of
@@ -34,7 +35,11 @@ moved 58-66% as much per command as on the car. With elastic friction and the lo
 squared wheel-angle error on those drives is 18-25% lower for all 9 variants. The new plant was fitted on 7
 November drives.
 
-**Plant facts:**
+Changed on 2026-12-24: two-part friction and road tilt, fitted on 39 drives and scored on drives each fit had not
+seen. Wheel-angle error is 7-8% lower than with one-part elastic friction. Load- or speed-dependent friction, inertia,
+tyre lag and damping that falls with wheel speed gave nothing.
+
+**Plant facts** (units from the older plants):
 - The EPS gives almost no assist below about 30 column-torque units, about 0.1 HRR command.
 - Rack friction is about 40–48 EPS units on top of that (57–68 in the elastic model, reached gradually).
 - So from rest the wheel only flexes slightly until the command reaches about 0.2.
@@ -61,6 +66,10 @@ small-correction gain was 0.70 in the sim vs 0.77 on the car.
 On 2026-12-22, new plant on the December drives (Ki 0.6, offset 0, unscaled roll): RMS error 5-13% low above
 50 km/h, no better than the old plant (110-140 km/h went from 0.99 to 0.95 of the logged value). Torque rate is
 within about 5%.
+
+On 2026-12-24, two-part friction on the same December drives: RMS error 0.92-0.95 of the logged value at 50-110 km/h (the
+2026-12-22 plant 0.87-0.91) and 1.01 at 110-140. Curve lag is 13% at 90-110 km/h (log 13%, before 9%) and 18% at 110-140 (log 19%,
+before 14%). Torque rate is 5-8% high (before 3-5%).
 
 ## Decisions
 
@@ -100,9 +109,14 @@ Re-checked on 2026-12-22 with the new plant: Ki 0.6, Ki 0.9, Kp 1.0, friction 0.
 give the same error and torque-rate changes as the old plant, to about 1-2 points. Ki 0.75 vs 0.6 is -1.5 to
 -3% error for up to +2.6% torque rate.
 
+Re-checked on 2026-12-24 with two-part friction: Ki 0.6, Ki 0.9, Kp 1.0, friction 0.10, no map and map to 110 all agree with
+the 2026-12-22 plant to about 1-2 points, with and without the planner term.
+
 ## Limits
 
-- **Fast motion above 110 km/h:** at 1.4-3 Hz the simulated wheel responds about twice as much as the real one.
+- **Fast motion:** above 1 Hz the simulated wheel moves only 0.4-0.8 as much as the real one, probably because there is
+  no road shake. Before 2026-12-24 it moved too much above 110 km/h instead.
+- **Low speed:** nothing is fitted below 30 km/h.
 - **Jitter at high torque:** the sim does not show the 1.3 Hz motorway limit cycle, with either plant. It probably
   involves the driving model's reaction, which is only replayed from the logs. An earlier
   LS600h sim under-predicted the real torque-jitter rise from a friction change by 3–4 times, so
