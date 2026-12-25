@@ -78,6 +78,7 @@ before 14%). Torque rate is 5-8% high (before 3-5%).
 | 2026-11-22 | Deadband map d0·tanh(out/0.3), d0 0 → 0.10 → 0 at 35/50/70/90 km/h | 50–70 km/h: slow error −15%, small-correction gain +0.09, torque rate +12%. Motorway unchanged | f4b77e807 |
 | 2026-11-27 | Ki 0.45 → 0.6 | Tracking error −2 to −4% at every speed, torque rate +1–4%. The map is confirmed: removing it gives +15% error at 50–70 km/h | 54d265979 |
 | 2026-12-13 | Ki 0.6 → 0.75 | 151-drive refit: tracking error −3%, slow error −4 to −5% at every speed, torque rate +2–4% (+1–2% with the planner term). All 9 plants agree. Ki 0.9 doubles both, with no tipping point | 9374716f2 |
+| 2026-12-25 | Kp × (60/v)² below 60 km/h, at most ×11.8 (was flat 0.85 from the `SteerKP` toggle) | Wheel-angle error −39 / −38 / −20 / −11% at 10–20 / 20–30 / 30–40 / 40–50 km/h; command rate ×2.8 / ×1.7 / ×1.3 / ×1.1. 3 plants, patched sim. Below 30 km/h the plant is not fitted (33 windows); 60 ms more delay and 1.4× assist gave no runaway oscillation | this commit |
 
 Also tested on 2026-11-22 and not shipped:
 - **Removing the learned latAccelOffset:** looked worse at every speed. That result was invalid:

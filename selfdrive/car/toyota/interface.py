@@ -25,6 +25,11 @@ class CarInterface(CarInterfaceBase):
       return hrr_lateral.TORQUE_KI
     return super().get_torque_ki()
 
+  def get_torque_kp(self, k_p: list) -> list:
+    if self.CP.carFingerprint in HRR_CAR:
+      return hrr_lateral.torque_kp(k_p)
+    return super().get_torque_kp(k_p)
+
   def get_torque_lat_accel_offset(self, learned: float) -> float:
     if self.CP.carFingerprint in HRR_CAR:
       return hrr_lateral.TORQUE_LAT_ACCEL_OFFSET

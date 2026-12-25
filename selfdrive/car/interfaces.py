@@ -262,6 +262,10 @@ class CarInterfaceBase(ABC):
     """Car-specific torque controller integral gain, or None for the controller default."""
     return None
 
+  def get_torque_kp(self, k_p: list) -> list:
+    """Torque controller Kp table ([speeds in m/s], [gains]), given the one from the SteerKP toggle."""
+    return k_p
+
   def get_torque_lat_accel_offset(self, learned: float) -> float:
     """latAccelOffset the torque controller uses, given the one torqued learned."""
     return learned

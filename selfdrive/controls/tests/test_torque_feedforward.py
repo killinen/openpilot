@@ -50,7 +50,7 @@ def test_feedforward_schedule_preserves_other_cars(speed_kph):
 
 
 def test_hrr_uses_raised_integral_gain():
-  assert controller(CAR.LEXUS_LS600h).pid.k_i == pytest.approx(0.6)
+  assert controller(CAR.LEXUS_LS600h).pid.k_i == pytest.approx(0.75)
   assert controller().pid.k_i == pytest.approx(0.3)
 
 
@@ -151,6 +151,38 @@ def test_hrr_deadband_comp_limits_follow_speed():
     cs, params, llk = inputs(speed=speed_kph / 3.6)
     c.update(True, cs, FakeVM(), params, False, 0.0, False, .33, llk, None, None)
     assert c.pid.pos_limit == pytest.approx(limit)
+
+
+@pytest.mark.parametrize('toggle', [.7, .85])
+@pytest.mark.parametrize('speed_kph,scale', [(0, 10 / .85), (10, 10 / .85), (20, 9), (30, 4), (40, 2.25), (50, 1.44),
+                                            (60, 1), (90, 1), (130, 1)])
+def test_hrr_kp_rises_at_low_speed(toggle, speed_kph, scale):
+  c = controller(CAR.LEXUS_LS600h)
+  ci = CarInterface.__new__(CarInterface)
+  ci.CP = SimpleNamespace(carFingerprint=CAR.LEXUS_LS600h)
+  c.pid._k_p = ci.get_torque_kp([[0], [toggle]])
+  c.pid.speed = speed_kph / 3.6
+  assert c.pid.k_p == pytest.approx(toggle * scale)
+
+
+def test_other_cars_keep_toggle_kp():
+  ci = CarInterface.__new__(CarInterface)
+  ci.CP = SimpleNamespace(carFingerprint=CAR.TOYOTA_PRIUS)
+  assert ci.get_torque_kp([[0], [.85]]) == [[0], [.85]]
+
+
+@pytest.mark.parametrize('direction', [-1, 1])
+def test_hrr_low_speed_error_leaves_eps_deadband(direction):
+  # 15 deg of wheel error at 20 km/h gave about 0.15 command with the flat gain, too little to move the wheel
+  speed = 20 / 3.6
+  cs, params, llk = inputs(speed=speed)
+  c = controller(CAR.LEXUS_LS600h)
+  ci = CarInterface.__new__(CarInterface)
+  ci.CP = SimpleNamespace(carFingerprint=CAR.LEXUS_LS600h)
+  c.pid._k_p = ci.get_torque_kp([[0], [.85]])
+  c.lat_accel_request_buffer.extend([direction * .2] * c.lat_accel_request_buffer_len)
+  steer, _, _ = c.update(True, cs, FakeVM(), params, False, direction * .2 / speed**2, False, .33, llk, None, None)
+  assert .5 < -steer * direction <= 1.0
 
 
 def test_hrr_ignores_learned_lat_accel_offset():

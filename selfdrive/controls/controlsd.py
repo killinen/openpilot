@@ -771,7 +771,8 @@ class Controls:
       self.experimental_mode = self.sm['frogpilotPlan'].experimentalMode
 
     if hasattr(self.LaC, "pid"):
-      self.LaC.pid._k_p = self.frogpilot_toggles.steerKp
+      k_p = self.frogpilot_toggles.steerKp
+      self.LaC.pid._k_p = self.CI.get_torque_kp(k_p) if self.CP.lateralTuning.which() == 'torque' else k_p
 
     # Update FrogPilot variables
     if self.sm['frogpilotPlan'].togglesUpdated:
