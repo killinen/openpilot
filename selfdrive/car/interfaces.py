@@ -274,6 +274,10 @@ class CarInterfaceBase(ABC):
     # m/s^3 limit on the desired curvature rate during a model lane change; None keeps the default.
     return None
 
+  def get_lane_change_curvature_gain(self, v_ego: float) -> float:
+    # Gain on the fast part of the model's curvature request during a lane change; 1 leaves it unchanged.
+    return 1.0
+
   def torque_from_lateral_accel_linear(self, lateral_acceleration: float, torque_params: car.CarParams.LateralTorqueTuning) -> float:
     # The default is a linear relationship between torque and lateral acceleration (accounting for road roll and steering friction)
     return lateral_acceleration / float(torque_params.latAccelFactor)

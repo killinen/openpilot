@@ -206,6 +206,41 @@ def clip_curvature(v_ego, prev_curvature, new_curvature, roll, max_lateral_jerk=
   return float(new_curvature), limited_accel or limited_max_curv
 
 
+class LaneChangeCurvatureFilter:
+  """Scales down the fast part of the model's curvature request during a lane change.
+
+  The slow part (road curvature) passes through at full size: the request is split with a low-pass, and
+  only the difference is multiplied by the car's gain. After the lane change the gain blends back to 1.
+  """
+  TAU = 4.0  # s, low-pass that follows the road
+  BLEND_OUT = 1.0  # s, gain back to 1 after the lane change
+
+  def __init__(self):
+    self.slow = 0.0
+    self.gain = 1.0
+    self.car_gain = 1.0
+    self.was_active = False
+
+  def reset(self, curvature: float) -> None:
+    self.slow = curvature
+    self.gain = 1.0
+    self.was_active = False
+
+  def update(self, curvature: float, active: bool, car_gain: float) -> float:
+    self.slow += DT_CTRL / (self.TAU + DT_CTRL) * (curvature - self.slow)
+    if active:
+      if not self.was_active:
+        # Keep one gain for the whole lane change, so a speed threshold can't switch it halfway.
+        self.car_gain = car_gain
+      self.gain = self.car_gain
+    else:
+      self.gain = min(1.0, self.gain + (1.0 - self.car_gain) * DT_CTRL / self.BLEND_OUT)
+    self.was_active = active
+    if self.gain >= 1.0:
+      return curvature
+    return float(self.slow + self.gain * (curvature - self.slow))
+
+
 def get_friction(lateral_accel_error: float, lateral_accel_deadzone: float, friction_threshold: float,
                  torque_params: car.CarParams.LateralTorqueTuning, friction_scale: float = 1.0) -> float:
   # TODO torque params' friction should be in lataxel space, not torque space

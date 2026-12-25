@@ -1,4 +1,5 @@
 """TRQI lateral tune: friction threshold and setpoint smoothing, without changing other backends or cars."""
+import math
 from types import SimpleNamespace
 
 import pytest
@@ -129,3 +130,52 @@ def test_clip_curvature_lane_change_jerk_limit():
   softer, _ = clip_curvature(v, 0.0, 1.0, 0.0, 2.0)
   assert default == pytest.approx(3.0 / v**2 * DT_CTRL)
   assert softer == pytest.approx(2.0 / v**2 * DT_CTRL)
+
+
+def test_lane_change_curvature_gain_only_for_trqi_above_80_kph(monkeypatch):
+  ci = i30_interface.CarInterface.__new__(i30_interface.CarInterface)
+  monkeypatch.setattr(i30_interface, "i30_uses_trqi_steering", lambda: True)
+  assert ci.get_lane_change_curvature_gain(30.0) == i30_interface.TRQI_LANE_CHANGE_CURVATURE_GAIN
+  assert ci.get_lane_change_curvature_gain(20.0) == 1.0
+  monkeypatch.setattr(i30_interface, "i30_uses_trqi_steering", lambda: False)
+  assert ci.get_lane_change_curvature_gain(30.0) == 1.0
+  assert CarInterfaceBase.get_lane_change_curvature_gain(ci, 30.0) == 1.0
+
+
+def lane_change_filter(curvature=0.0):
+  from openpilot.selfdrive.controls.lib.drive_helpers import LaneChangeCurvatureFilter
+  f = LaneChangeCurvatureFilter()
+  f.reset(curvature)
+  return f
+
+
+def test_lane_change_filter_is_transparent_outside_lane_changes():
+  f = lane_change_filter()
+  for i in range(1000):
+    c = 0.001 * math.sin(i / 50)
+    assert f.update(c, False, 0.75) == c
+  # and with the default gain also inside them
+  for i in range(1000):
+    c = 0.001 * math.sin(i / 50)
+    assert f.update(c, True, 1.0) == c
+
+
+def test_lane_change_filter_scales_the_request_but_not_the_road():
+  road = 0.0005
+  f = lane_change_filter(road)
+  assert f.update(road, True, 0.75) == pytest.approx(road)  # no step at the start
+  assert f.update(road + 0.001, True, 0.75) == pytest.approx(road + 0.00075, abs=2e-6)
+  # a bend that begins during the lane change is followed fully in the end
+  for _ in range(3000):
+    out = f.update(2 * road, True, 0.75)
+  assert out == pytest.approx(2 * road, rel=0.01)
+
+
+def test_lane_change_filter_blends_out_without_a_step_and_latches_the_gain():
+  f = lane_change_filter()
+  first = f.update(0.001, True, 0.75)
+  assert f.update(0.001, True, 1.0) == pytest.approx(first, abs=2e-6)  # crossing 80 km/h changes nothing
+  out = [f.update(0.001, False, 0.75) for _ in range(110)]
+  steps = [b - a for a, b in zip(out[:-1], out[1:], strict=True)]
+  assert max(map(abs, steps)) < 1e-5
+  assert out[-1] == 0.001

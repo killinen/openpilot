@@ -23,7 +23,7 @@ from openpilot.selfdrive.car.gm.values import CC_ONLY_CAR, GMFlags
 from openpilot.selfdrive.car.i30.carcontroller import ANGLE_MAX, ANGLE_MAX_BP, TRQI_OUT_TQ_LIMIT_THRESHOLD
 from openpilot.selfdrive.car.i30.values import i30_uses_trqi_steering
 from openpilot.selfdrive.controls.lib.alertmanager import AlertManager, set_offroad_alert
-from openpilot.selfdrive.controls.lib.drive_helpers import MAX_LATERAL_JERK, VCruiseHelper, clip_curvature
+from openpilot.selfdrive.controls.lib.drive_helpers import LaneChangeCurvatureFilter, MAX_LATERAL_JERK, VCruiseHelper, clip_curvature
 from openpilot.selfdrive.controls.lib.events import Events, ET
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl, MIN_LATERAL_CONTROL_SPEED
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
@@ -42,7 +42,7 @@ SOFT_DISABLE_TIME = 3  # seconds
 LDW_MIN_SPEED = 31 * CV.MPH_TO_MS
 LANE_DEPARTURE_THRESHOLD = 0.1
 CAMERA_OFFSET = 0.04
-LANE_CHANGE_JERK_HOLD_S = 1.0  # keep the car's lane-change jerk limit this long after the model lane change ends
+LANE_CHANGE_JERK_HOLD_S = 1.0  # keep the car's lane-change jerk limit and curvature gain this long after the model lane change ends
 
 REPLAY = "REPLAY" in os.environ
 SIMULATION = "SIMULATION" in os.environ
@@ -167,6 +167,7 @@ class Controls:
     self.curvature = 0.0
     self.desired_curvature = 0.0
     self.last_lane_change_frame = -10**9
+    self.lane_change_filter = LaneChangeCurvatureFilter()
     self.experimental_mode = False
     self.personality = self.read_personality_param()
     self.v_cruise_helper = VCruiseHelper(self.CP)
@@ -693,7 +694,13 @@ class Controls:
       if model_v2.meta.laneChangeState in (LaneChangeState.laneChangeStarting, LaneChangeState.laneChangeFinishing):
         self.last_lane_change_frame = self.sm.frame
       max_lateral_jerk = MAX_LATERAL_JERK
-      if (self.sm.frame - self.last_lane_change_frame) * DT_CTRL <= LANE_CHANGE_JERK_HOLD_S:
+      lane_changing = (self.sm.frame - self.last_lane_change_frame) * DT_CTRL <= LANE_CHANGE_JERK_HOLD_S
+      if CC.latActive:
+        new_desired_curvature = self.lane_change_filter.update(new_desired_curvature, lane_changing,
+                                                               self.CI.get_lane_change_curvature_gain(CS.vEgo))
+      else:
+        self.lane_change_filter.reset(new_desired_curvature)
+      if lane_changing:
         lane_change_jerk = self.CI.get_lane_change_max_lateral_jerk(CS.vEgo)
         if lane_change_jerk is not None:
           max_lateral_jerk = lane_change_jerk

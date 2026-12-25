@@ -20,6 +20,12 @@ TRQI_SETPOINT_FILTER_TAU = 0.05  # s
 # costs ~0.14 m median open-loop path deviation; lower values cost much more (1.5: 0.36 m).
 TRQI_LANE_CHANGE_MAX_LATERAL_JERK = 2.0  # m/s^3
 TRQI_LANE_CHANGE_JERK_MIN_SPEED = 16.67  # m/s, 60 km/h
+# The model steers a lane change by feedback (distance to go, minus lateral speed). When it asks for a lot,
+# the torque can't follow at 6 Ncm/frame, the car reacts 0.7-0.9 s late and the loop swings: 3 of 41 lane
+# changes on 00000687, 68a and 68b swung from side to side. A smaller request stays inside what the steering can
+# follow. Closed-loop sim of 38 of them: very harsh ones 29% -> 2%, same time to reach the lane.
+TRQI_LANE_CHANGE_CURVATURE_GAIN = 0.75
+TRQI_LANE_CHANGE_CURVATURE_GAIN_MIN_SPEED = 22.22  # m/s, 80 km/h; nearly all the data is above 88 km/h
 
 
 class CarInterface(CarInterfaceBase):
@@ -44,6 +50,11 @@ class CarInterface(CarInterfaceBase):
     if i30_uses_trqi_steering() and v_ego > TRQI_LANE_CHANGE_JERK_MIN_SPEED:
       return TRQI_LANE_CHANGE_MAX_LATERAL_JERK
     return super().get_lane_change_max_lateral_jerk(v_ego)
+
+  def get_lane_change_curvature_gain(self, v_ego: float) -> float:
+    if i30_uses_trqi_steering() and v_ego > TRQI_LANE_CHANGE_CURVATURE_GAIN_MIN_SPEED:
+      return TRQI_LANE_CHANGE_CURVATURE_GAIN
+    return super().get_lane_change_curvature_gain(v_ego)
 
   @staticmethod
   def get_steer_max(CP) -> float:
