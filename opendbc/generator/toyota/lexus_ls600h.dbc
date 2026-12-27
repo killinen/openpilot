@@ -1025,13 +1025,20 @@ BO_ 620 LS600H_26C: 5 XXX
 CM_ BO_ 620 "Observed continuously on bus 1 at approximately 7.33 Hz in route 9f2573520aa994fd/00000004--52b0dd2646; layout not yet identified.";
 
 BO_ 640 LS600H_280: 8 XXX
- SG_ LS600H_280_BYTE_0 : 0|8@1+ (1,0) [0|255] "" XXX
+ SG_ FRAME_COUNTER : 6|7@0+ (1,0) [0|127] "" XXX
+ SG_ LS600H_280_BYTE_0_HIGH : 7|1@1+ (1,0) [0|1] "" XXX
  SG_ LS600H_280_BYTE_1 : 8|8@1+ (1,0) [0|255] "" XXX
- SG_ COAST_FORCE_A_RAW : 23|16@0- (1,0) [-32768|32767] "" XXX
- SG_ COAST_FORCE_B_RAW : 47|16@0- (1,0) [-32768|32767] "" XXX
- SG_ LS600H_280_BYTE_4 : 32|8@1+ (1,0) [0|255] "" XXX
- SG_ LS600H_280_BYTE_7 : 56|8@1+ (1,0) [0|255] "" XXX
-CM_ BO_ 640 "Coast and creep drive force, same units as LS600H_124.";
+ SG_ ACC_FORCE_REQUEST_RAW : 23|16@0- (1,0) [-32768|32767] "" XXX
+ SG_ ACC_REQUEST_MODE : 39|8@0+ (1,0) [0|255] "" XXX
+ SG_ ACC_FORCE_REQUEST_COPY_RAW : 47|16@0- (1,0) [-32768|32767] "" XXX
+ SG_ CHECKSUM : 63|8@0+ (1,0) [0|255] "" XXX
+CM_ BO_ 640 "ACC and cruise force request, bus 1 at approximately 31 Hz.";
+CM_ SG_ 640 FRAME_COUNTER "Counts 0 to 127. Not named COUNTER so that the parser does not enforce it.";
+CM_ SG_ 640 ACC_FORCE_REQUEST_RAW "Requested force, positive accelerates and negative brakes, same units as LS600H_124 (about 2 N per bit, estimate). Coast and creep force when ACC_REQUEST_MODE is 0.";
+CM_ SG_ 640 ACC_FORCE_REQUEST_COPY_RAW "Repeats ACC_FORCE_REQUEST_RAW.";
+CM_ SG_ 640 ACC_REQUEST_MODE "Off is confirmed; the split between 36 and 132 is likely.";
+CM_ SG_ 640 CHECKSUM "Toyota checksum: (address bytes + payload length + sum(byte0..byte6)) & 0xff.";
+VAL_ 640 ACC_REQUEST_MODE 0 "OFF" 36 "CRUISE" 132 "FOLLOWING_OR_HOLDING" ;
 
 BO_ 710 LS600H_2C6: 3 CAN_Master
  SG_ BRAKE_PRESSED : 1|1@1+ (1,0) [0|1] "" STM32G474_HRR
