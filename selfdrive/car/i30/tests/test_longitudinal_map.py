@@ -241,3 +241,38 @@ def test_unknown_coast_uses_weak_default_and_invalid_lead_clears():
   assert not lift.update(False, 22.0, 75.0, 19.0, 0.0, 1.45, None)
   assert not lift.update(True, 3.0, 10.0, 0.0, 0.0, 1.45, -0.4)
   assert not lift.update(True, 22.0, math.nan, 19.0, 0.0, 1.45, -0.4)
+
+
+def test_distant_vision_lift_confirmation():
+  # Drive 651, segment 11. Mild braking at long range would immediately latch.
+  args = (True, 17.69, 126.54, 13.65, -0.43, 1.9, -0.46)
+  assert CoastLiftOff().update(*args)
+  lift = CoastLiftOff()
+  for _ in range(6):
+    assert not lift.update(*args, model_prob=0.35)
+  assert lift.update(*args, model_prob=0.35)
+
+
+def test_distant_vision_flicker_does_not_restart_confirmation():
+  lift = CoastLiftOff()
+  args = (22.0, 130.0, 19.0, -0.35, 1.9, -0.4)
+  assert not lift.update(True, *args, model_prob=0.4)
+  assert not lift.update(False, *args)
+  assert lift.update(True, *args, model_prob=0.4)
+  for _ in range(10):
+    assert not lift.update(False, *args)
+  assert not lift.update(True, *args, model_prob=0.4)
+  assert lift.update(True, *args, model_prob=0.8)
+  assert lift.update(True, *args, model_prob=0.4)
+
+
+@pytest.mark.parametrize('distance,v_lead,a_lead,coast', [
+  (90.0, 19.0, -0.35, -0.4),   # closer lead
+  (130.0, 13.0, 0.0, -0.4),    # rapid closing
+  (130.0, 22.0, -1.0, -0.6),   # hard braking
+  (130.0, 19.0, -0.35, None),  # unknown gear
+  (130.0, 19.0, -0.35, -0.1),  # weak coast
+  (130.0, 16.0, -0.5, -0.4),   # projected closing exhausts coast margin
+])
+def test_unconfirmed_lead_still_lifts_immediately(distance, v_lead, a_lead, coast):
+  assert CoastLiftOff().update(True, 22.0, distance, v_lead, a_lead, 1.9, coast, model_prob=0.4)

@@ -179,7 +179,8 @@ class LongitudinalPlanner:
       lead = sm['radarState'].leadOne
       pitch = sm['carControl'].orientationNED[1] if len(sm['carControl'].orientationNED) == 3 else float('nan')
       coast = self.coast_map.coast_accel(v_ego, sm['carState'].engineRpm, pitch)
-      lift = self.coast_lift.update(lead.status and not reset_state, v_ego, lead.dRel, lead.vLead, lead.aLeadK, sm['frogpilotPlan'].tFollow, coast)
+      lift = self.coast_lift.update(lead.status and not reset_state, v_ego, lead.dRel, lead.vLead, lead.aLeadK, sm['frogpilotPlan'].tFollow,
+                                    coast, model_prob=lead.modelProb)
       self.allow_throttle &= not lift
 
     if not self.allow_throttle:

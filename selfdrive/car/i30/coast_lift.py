@@ -38,6 +38,15 @@ SEVERE_NEED_FACTOR = 3.0
 LEAD_JUMP = 5.0  # m of distance decrease between updates
 SEVERE_NEED = -10.0  # m/s^2
 
+# A brief, low-confidence vision acquisition can otherwise cut the pedal on its
+# first frame. Allow up to CONFIRM_TIME for confirmation only with ample
+# room to coast, even if the estimated lead braking continues for two seconds.
+CONFIRM_TIME = 0.3  # s
+FAR_DISTANCE = 100.0  # m
+FAR_MARGIN = 40.0  # m beyond desired following distance
+CONFIRM_PROB = 0.6
+BRAKING_HORIZON = 2.0  # s
+
 
 def needed_accel(distance, v_ego, v_lead, a_lead, desired_distance, delay):
   """Constant ego acceleration that brings closing speed to zero at the desired gap.
@@ -68,12 +77,19 @@ class CoastLiftOff:
     self.capability = 0.0
     self._filter_valid = False
     self._last_distance = 0.0
+    self._lead_age = 0.0
+    self._absent = CONFIRM_TIME
+    self._latched = False
 
-  def update(self, lead_valid, v_ego, distance, v_lead, a_lead, t_follow, coast_accel, delay=LIFT_DELAY):
+  def update(self, lead_valid, v_ego, distance, v_lead, a_lead, t_follow, coast_accel, delay=LIFT_DELAY, *, model_prob=1.0):
     if not lead_valid or not all(isfinite(x) for x in (v_ego, distance, v_lead, a_lead, t_follow, delay)) or v_ego < MIN_SPEED:
-      self.active = False
+      self.active = self._latched = False
+      # A momentary loss must not buy another confirmation window.
+      self._absent += self.dt
+      self._lead_age = 0.0 if self._absent >= CONFIRM_TIME else CONFIRM_TIME
       self._filter_valid = False
       return False
+    self._absent = 0.0
     coast = coast_accel if coast_accel is not None and isfinite(coast_accel) else DEFAULT_COAST_ACCEL
     self.capability = max(-coast, MIN_CAPABILITY)
     desired = t_follow * v_lead + STOP_DISTANCE
@@ -88,8 +104,17 @@ class CoastLiftOff:
     self._filter_valid = True
     self._last_distance = distance
 
-    if self.active:
-      self.active = self.needed < -RELEASE_FRACTION * self.capability
-    else:
-      self.active = self.needed < -LIFT_FRACTION * self.capability
+    # Keep the original hysteresis running during confirmation. A sustained
+    # veto takes effect at timeout, even if need has fallen into the deadband.
+    threshold = RELEASE_FRACTION if self._latched else LIFT_FRACTION
+    self._latched = self.needed < -threshold * self.capability
+    margin = distance - desired
+    closing = max(v_ego - v_lead, 0.0) + max(-a_lead, 0.0) * BRAKING_HORIZON
+    remaining = margin - closing * (delay + CONFIRM_TIME + BRAKING_HORIZON)
+    can_wait = (not self.active and self._lead_age < CONFIRM_TIME and not severe and not jumped_closer and
+                0.0 < model_prob < CONFIRM_PROB and distance >= FAR_DISTANCE and margin >= FAR_MARGIN and
+                a_lead > -1.0 and self.capability > -DEFAULT_COAST_ACCEL and
+                closing ** 2 < 2.0 * remaining * LIFT_FRACTION * self.capability)
+    self.active = self._latched and not can_wait
+    self._lead_age += self.dt
     return self.active
