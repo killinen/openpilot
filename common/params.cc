@@ -538,6 +538,7 @@ std::unordered_map<std::string, uint32_t> keys = {
     {"SLCConfirmation", PERSISTENT},
     {"SLCConfirmationHigher", PERSISTENT},
     {"SLCConfirmationLower", PERSISTENT},
+    {"SLCEarlySlowdown", PERSISTENT},
     {"SLCFallback", PERSISTENT},
     {"SLCLookaheadHigher", PERSISTENT},
     {"SLCLookaheadLower", PERSISTENT},

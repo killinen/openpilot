@@ -145,7 +145,8 @@ void FrogPilotAnnotatedCameraWidget::updateState(const FrogPilotUIState &fs, con
 
   const cereal::FrogPilotPlan::Reader &frogpilotPlan = fpsm["frogpilotPlan"].getFrogpilotPlan();
 
-  float speedLimitOffset = frogpilotPlan.getSlcSpeedLimitOffset() * speedConversion;
+  float speedLimitOffset = (frogpilotPlan.getSlcApproachDistance() >= 0 ? frogpilotPlan.getSlcMapSpeedLimitOffset()
+                                                                       : frogpilotPlan.getSlcSpeedLimitOffset()) * speedConversion;
 
   cscSpeedStr = QString::number(std::nearbyint(fmin(speed, frogpilotPlan.getCscSpeed() * speedConversion))) + speedUnit;
   speedLimitOffsetStr = (speedLimitOffset != 0) ? QString::number(speedLimitOffset, 'f', 0).prepend((speedLimitOffset > 0) ? "+" : "-") : "–";
@@ -195,7 +196,13 @@ void FrogPilotAnnotatedCameraWidget::paintFrogPilotWidgets(QPainter &p, UIState 
     compassPosition.setY(0);
   }
 
-  if (!frogpilot_scene.map_open && !frogpilotPlan.getSpeedLimitChanged() && !(signalStyle == "static" && carState.getLeftBlinker()) && frogpilot_toggles.value("csc_status").toBool()) {
+  const bool showUpcomingLimit = isCruiseSet && !bigMapOpen && fpsm.alive("frogpilotPlan") && fpsm["frogpilotPlan"].getValid() &&
+                                 frogpilotPlan.getSlcApproachDistance() >= 0 && frogpilotPlan.getSlcNextSpeedLimit() > 0 &&
+                                 !frogpilotPlan.getSpeedLimitChanged() && !frogpilotCarState.getPauseLongitudinal();
+  if (showUpcomingLimit) {
+    glowTimer.invalidate();
+    paintUpcomingSpeedLimit(p, frogpilotPlan, scene.is_metric);
+  } else if (!frogpilot_scene.map_open && !frogpilotPlan.getSpeedLimitChanged() && !(signalStyle == "static" && carState.getLeftBlinker()) && frogpilot_toggles.value("csc_status").toBool()) {
     if (frogpilotPlan.getCscTraining()) {
       paintSmartControllerTraining(p, frogpilotPlan);
     } else {
@@ -670,6 +677,29 @@ void FrogPilotAnnotatedCameraWidget::paintPedalIcons(QPainter &p, const cereal::
   p.setOpacity(gasOpacity);
   p.drawPixmap(startX + btn_size / 2, startY, gasPedalImg);
 
+  p.restore();
+}
+
+void FrogPilotAnnotatedCameraWidget::paintUpcomingSpeedLimit(QPainter &p, const cereal::FrogPilotPlan::Reader &frogpilotPlan, bool metric) {
+  p.save();
+  p.setOpacity(1.0);
+  const int limit = qRound(frogpilotPlan.getSlcNextSpeedLimit() * speedConversion);
+  const int distance = qRound(frogpilotPlan.getSlcApproachDistance() * (metric ? 1.0f : METER_TO_FOOT));
+  const QString title = tr("Speed limit ahead");
+  const QString details = tr("%1 %2 · %3 %4").arg(limit).arg(speedUnit).arg(distance).arg(metric ? tr("m") : tr("ft"));
+  const QFont titleFont = InterFont(32, QFont::DemiBold);
+  const QFont detailsFont = InterFont(40, QFont::Bold);
+  const int cardWidth = std::max({420, QFontMetrics(titleFont).horizontalAdvance(title) + 48, QFontMetrics(detailsFont).horizontalAdvance(details) + 48});
+  const QRect card(setSpeedRect.right() + UI_BORDER_SIZE, setSpeedRect.top() + defaultSize.height() + 40, cardWidth, 126);
+
+  p.setBrush(blackColor(215));
+  p.setPen(QPen(blueColor(), 6));
+  p.drawRoundedRect(card, 24, 24);
+  p.setPen(whiteColor());
+  p.setFont(titleFont);
+  p.drawText(card.adjusted(0, 9, 0, -68), Qt::AlignCenter, title);
+  p.setFont(detailsFont);
+  p.drawText(card.adjusted(0, 54, 0, -9), Qt::AlignCenter, details);
   p.restore();
 }
 

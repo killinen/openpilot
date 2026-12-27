@@ -1,4 +1,5 @@
 import importlib.util
+import os
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -27,11 +28,11 @@ def cruise(monkeypatch):
   module = importlib.util.module_from_spec(spec)
   spec.loader.exec_module(module)
 
-  planner = SimpleNamespace(cem=SimpleNamespace(stop_light_detected=False), model_stopped=False,
+  planner = SimpleNamespace(frogpilot_acceleration=SimpleNamespace(min_accel=-1.), cem=SimpleNamespace(stop_light_detected=False), model_stopped=False,
                             road_curvature_detected=True, model_length=100, map_curves=SimpleNamespace(update=noop))
   controller = module.FrogPilotVCruise(planner)
   controller.csc = SimpleNamespace(target=20., target_set=True, update_target=noop, log_data=noop, get_target_lateral_acceleration=noop)
-  controller.slc = SimpleNamespace(target=15., offset=0., overridden_speed=0., update_limits=noop, update_override=noop)
+  controller.slc = SimpleNamespace(target=15., approach_speed=0., offset=0., overridden_speed=0., update_limits=noop, update_override=noop)
   sm = {
     "controlsState": SimpleNamespace(enabled=True, vCruiseCluster=108.),
     "carState": SimpleNamespace(vEgoCluster=20., gasPressed=False, standstill=False),
@@ -131,3 +132,115 @@ def test_map_curves_get_the_speed_without_a_curve(cruise):
   toggles.speed_limit_controller = False
   controller.update(None, 0, True, 30., 20., sm, toggles)
   assert seen == [pytest.approx(15.), pytest.approx(30.)]
+
+
+@pytest.fixture
+def sign(cruise, monkeypatch, tmp_path):
+  controller, sm, toggles = cruise
+  point = tmp_path / "NextMapSpeedLimit"
+  point.write_text('{"speedlimit": 15, "latitude": 60, "longitude": 25}')
+  memory = SimpleNamespace(get_param_path=lambda key: point, get_float=lambda key: 25.,
+                           get=lambda key: point.read_text(), get_bool=lambda key: False, remove=lambda key: None)
+  variables = sys.modules["openpilot.frogpilot.common.frogpilot_variables"]
+  variables.params_memory = memory
+  variables.params = SimpleNamespace(get=lambda *args, **kwargs: None, get_float=lambda key: 25., put_float_nonblocking=lambda *args: None)
+  utilities = ModuleType("frogpilot_utilities")
+  utilities.calculate_bearing_offset = utilities.is_url_pingable = None
+  utilities.calculate_distance_to_point = lambda *args: memory.distance
+  monkeypatch.setitem(sys.modules, "openpilot.frogpilot.common.frogpilot_utilities", utilities)
+  path = Path(__file__).resolve().parents[4] / "frogpilot/controls/lib/speed_limit_controller.py"
+  spec = importlib.util.spec_from_file_location("speed_limit_controller_under_test", path)
+  module = importlib.util.module_from_spec(spec)
+  spec.loader.exec_module(module)
+  controller.slc = module.SpeedLimitController()
+  controller.slc.target = 25.
+  controller.csc.target = 40.
+  sm["frogpilotCarState"].decelPressed = False
+  sm["carState"].vEgoCluster = 25.
+  toggles.__dict__.update(speed_limit_controller_override_manual=True, slc_early_slowdown=True, map_speed_lookahead_lower=0, map_speed_lookahead_higher=0,
+                          speed_limit_priority_highest=False, speed_limit_priority_lowest=False,
+                          speed_limit_priority1="Navigation", speed_limit_priority2="Map Data", speed_limit_priority3="Dashboard",
+                          speed_limit_confirmation_lower=False, speed_limit_confirmation_higher=False, is_metric=True,
+                          **{f"speed_limit_offset{i}": 0. for i in range(1, 8)})
+
+  def update(distance):
+    memory.distance = distance
+    gps = {"latitude": 60., "longitude": 25.} if distance is not None else None
+    return controller.update(gps, 0, True, 30., 25., sm, toggles)
+
+  return update, point, memory
+
+
+def test_approach_speed_profile(cruise, sign):
+  controller, sm, toggles = cruise
+  update, point, memory = sign
+  assert [update(d) for d in (300, 180, 100, 50, 0)] == pytest.approx([25, 485**.5, 325**.5, 15, 15])
+  assert controller.slc_target == 25
+  toggles.speed_limit_offset3 = 2.
+  sm["carState"].vEgoCluster = 26.
+  assert update(0) == 16.
+  controller.frogpilot_planner.frogpilot_acceleration.min_accel = -.5
+  assert update(150) == pytest.approx(356**.5)
+  controller.csc.target = 12.
+  assert update(0) == 12.
+  assert controller.csc_controlling_speed
+
+
+def test_approach_requires_current_map_and_permission(cruise, sign):
+  controller, sm, toggles = cruise
+  update, point, memory = sign
+  toggles.slc_early_slowdown = False
+  assert update(30) == 25
+  toggles.map_speed_lookahead_lower = 2
+  assert update(30) == 15
+  toggles.map_speed_lookahead_lower = 0
+  toggles.slc_early_slowdown = True
+  assert update(30) == 15
+  assert update(None) == 25
+  sm["frogpilotNavigation"].navigationSpeedLimit = 23.
+  assert update(30) == 23
+  sm["frogpilotNavigation"].navigationSpeedLimit = 0.
+  controller.slc.overridden_speed = 28.
+  assert update(30) == 28
+  controller.slc.overridden_speed = 0.
+  os.utime(point, (1, 1))
+  assert update(30) == 25
+  for data in ('{', '{}', '{"speedlimit": 30, "latitude": 60, "longitude": 25}', '{"speedlimit": 12, "latitude": 99, "longitude": 25}'):
+    point.write_text(data)
+    assert update(30) == 25
+
+
+@pytest.mark.parametrize("accept", [False, True])
+def test_early_confirmation(cruise, sign, accept):
+  controller, sm, toggles = cruise
+  update, point, memory = sign
+  toggles.speed_limit_confirmation_lower = True
+  assert update(150) == 25
+  assert controller.slc.unconfirmed_speed_limit == 15
+  sm["frogpilotCarState"].decelPressed = not accept
+  memory.get_bool = lambda key: accept
+  assert update(100) == pytest.approx(325**.5 if accept else 25)
+  assert update(10) == (15 if accept else 25)
+  assert controller.slc_approach_distance == (10 if accept else -1)
+
+
+def test_sign_indicator_follows_active_cap(cruise, sign):
+  controller, sm, toggles = cruise
+  update, point, memory = sign
+  for distance, expected in [(300, -1), (180, 180), (70, 70), (0, 0), (None, -1)]:
+    update(distance)
+    assert controller.slc_approach_distance == expected
+
+  controller.csc.target = 12.
+  update(50)
+  assert controller.slc_approach_distance == -1
+  controller.csc.target = 40.
+  sm["carControl"].longActive = False
+  update(50)
+  assert controller.slc_approach_distance == -1
+  sm["carControl"].longActive = True
+  update(50)
+  assert controller.slc_approach_distance == 50
+  point.write_text('{}')
+  update(0)
+  assert controller.slc_approach_distance == -1

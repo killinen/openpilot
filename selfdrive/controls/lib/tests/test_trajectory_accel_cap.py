@@ -67,7 +67,7 @@ def planner_sm(v_ego, max_accel, lead=None, v_cruise=30.0):
     'carState': NS(vEgo=v_ego, aEgo=0.0, standstill=False, steeringAngleDeg=0.0, engineRpm=105.7 * v_ego),
     'carControl': NS(orientationNED=[0.0, 0.0, 0.0]),
     'radarState': NS(leadOne=lead_one, leadTwo=NS(status=False, dRel=0.0, vLead=0.0, aLeadK=0.0, aLeadTau=1.5, modelProb=0.0)),
-    'frogpilotPlan': NS(vCruise=v_cruise, minAcceleration=-3.5 if lead else -1.2, maxAcceleration=max_accel, cscControllingSpeed=False,
+    'frogpilotPlan': NS(vCruise=v_cruise, slcApproachSpeed=0., minAcceleration=-3.5 if lead else -1.2, maxAcceleration=max_accel, cscControllingSpeed=False,
                         disableThrottle=False, accelerationJerk=200.0, dangerJerk=100.0, speedJerk=5.0, tFollow=1.45),
     'modelV2': NS(position=empty, velocity=empty, acceleration=empty, orientationRate=NS(z=[0.0] * 33),
                   meta=NS(disengagePredictions=NS(gasPressProbs=[1.0, 1.0])), action=NS(desiredAcceleration=0.0, shouldStop=False)),
@@ -112,3 +112,17 @@ def test_i30_early_lift_vetoes_throttle_before_needed_braking():
   assert not closing.allow_throttle
   other_car = run_planner(True, 1.0, (55.0, 16.0), car_name='toyota', steps=5)
   assert other_car.allow_throttle
+
+
+def test_scalar_api_tracks_falling_sign_cap():
+  planner = run_planner(False, 1., steps=0)
+  toggles = NS(taco_tune=False, longitudinalActuatorDelay=0.2, vEgoStopping=1.0, old_long_api=False)
+  speed, distance = 20., 150.
+  while distance > 0:
+    cap = min(20., (15.**2 + 2 * max(distance - speed * 2, 0.))**.5)
+    sm = planner_sm(speed, 1., v_cruise=cap)
+    sm["frogpilotPlan"].slcApproachSpeed = cap
+    planner.update(sm, True, toggles)
+    distance -= speed * .05
+    speed += planner.output_a_target * .05
+  assert speed == pytest.approx(15., abs=.3)

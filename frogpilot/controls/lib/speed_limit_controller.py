@@ -2,6 +2,9 @@
 # PFEIFER - SLC - Modified by FrogAi for FrogPilot
 import calendar
 import json
+import math
+import os
+import time
 import numpy as np
 import requests
 
@@ -11,8 +14,11 @@ from openpilot.common.conversions import Conversions as CV
 from openpilot.common.realtime import DT_MDL
 
 from openpilot.frogpilot.common.frogpilot_utilities import calculate_bearing_offset, calculate_distance_to_point, is_url_pingable
-from openpilot.frogpilot.common.frogpilot_variables import params, params_memory
+from openpilot.frogpilot.common.frogpilot_variables import CRUISING_SPEED, params, params_memory
 
+SIGN_DECEL = 1.0  # m/s²
+SIGN_LEAD_TIME = 2.0  # s for speed tracking and actuator lag
+MAP_TIMEOUT = 3.0  # s
 FREE_MAPBOX_REQUESTS = 100_000
 
 class SpeedLimitController:
@@ -24,6 +30,10 @@ class SpeedLimitController:
     self.map_speed_limit = 0
     self.mapbox_limit = 0
     self.next_speed_limit = 0
+    self.next_limit_path = params_memory.get_param_path("NextMapSpeedLimit")
+    self.approach_distance = -1.
+    self.approach_speed = 0.
+    self.confirming_sign = None
     self.overridden_speed = 0
     self.segment_distance = 0
     self.speed_limit_changed_timer = 0
@@ -54,6 +64,9 @@ class SpeedLimitController:
 
   @property
   def offset(self):
+    return self.offset_for(self.target)
+
+  def offset_for(self, limit):
     if self.frogpilot_toggles.is_metric:
       offset_map = [
         (0, 8.1, self.frogpilot_toggles.speed_limit_offset1),      # 0–29 km/h
@@ -74,7 +87,7 @@ class SpeedLimitController:
         (28.6, 33.1, self.frogpilot_toggles.speed_limit_offset6),  # 65–74
         (33.1, 44.2, self.frogpilot_toggles.speed_limit_offset7),  # 75–99
       ]
-    return next((offset for low, high, offset in offset_map if low < self.target < high), 0)
+    return next((offset for low, high, offset in offset_map if low < limit < high), 0)
 
   def get_mapbox_speed_limit(self, gps_position, now, time_validated, v_ego, sm):
     if not gps_position or not self.mapbox_token or (sm["carState"].steeringAngleDeg - sm["liveParameters"].angleOffsetDeg) >= 45:
@@ -232,8 +245,10 @@ class SpeedLimitController:
 
       params.put_float_nonblocking("PreviousSpeedLimit", self.target)
 
-  def update_limits(self, dashboard_speed_limit, gps_position, navigation_speed_limit, now, time_validated, v_cruise, v_ego, sm):
-    self.update_map_speed_limit(gps_position, v_ego)
+  def update_limits(self, dashboard_speed_limit, gps_position, navigation_speed_limit, now, time_validated, v_cruise, v_ego, sm, v_ego_diff=0., min_accel=0.):
+    upcoming = self.update_map_speed_limit(gps_position, v_ego)
+    self.approach_distance = -1.
+    self.approach_speed = 0.
 
     limits = {
       "Dashboard": dashboard_speed_limit,
@@ -290,6 +305,23 @@ class SpeedLimitController:
       self.mapbox_limit = 0
       self.segment_distance = 0
 
+    cap = 0.
+    if desired_source == "Map Data" and upcoming:
+      distance, sign = upcoming
+      target = self.next_speed_limit + self.offset_for(self.next_speed_limit) - v_ego_diff
+      if target >= CRUISING_SPEED:
+        decel = min(SIGN_DECEL, -min_accel) if min_accel < 0 else SIGN_DECEL
+        remaining = max(distance - v_ego * SIGN_LEAD_TIME, 0.)
+        cap = math.sqrt(target ** 2 + 2 * decel * remaining)
+        if self.frogpilot_toggles.speed_limit_confirmation_lower:
+          # Keep the prompt stable as the car slows. Only acceptance can change the target.
+          if cap <= v_ego or sign == self.confirming_sign:
+            self.confirming_sign = sign
+            desired_target = self.next_speed_limit
+
+    else:
+      self.confirming_sign = None
+
     if abs(desired_target - self.previous_target) >= 1:
       self.handle_limit_change(desired_source, desired_target, sm)
     elif desired_source != self.source and abs(desired_target - self.target) < 1:
@@ -298,33 +330,45 @@ class SpeedLimitController:
       self.speed_limit_changed_timer = 0
       self.unconfirmed_speed_limit = 0
 
+    if cap and self.target == desired_target and self.source == "Map Data":
+      if not self.frogpilot_toggles.speed_limit_confirmation_lower or self.target == self.next_speed_limit:
+        self.approach_speed = cap
+        self.approach_distance = distance
+
   def update_map_speed_limit(self, gps_position, v_ego):
     if not gps_position:
       return
 
     self.map_speed_limit = params_memory.get_float("MapSpeedLimit")
 
-    next_map_speed_limit = json.loads(params_memory.get("NextMapSpeedLimit") or "{}")
-    self.next_speed_limit = next_map_speed_limit.get("speedlimit", 0)
+    self.next_speed_limit = 0
+    try:
+      point = json.loads(params_memory.get("NextMapSpeedLimit") or "{}")
+      limit = float(point["speedlimit"])
+      lat, lon = float(point["latitude"]), float(point["longitude"])
+      if not (1 <= limit <= 70 and abs(lat) <= 90 and abs(lon) <= 180):
+        return
+      distance = calculate_distance_to_point(gps_position["latitude"] * CV.DEG_TO_RAD, gps_position["longitude"] * CV.DEG_TO_RAD,
+                                             lat * CV.DEG_TO_RAD, lon * CV.DEG_TO_RAD)
+    except (KeyError, TypeError, ValueError, OverflowError):
+      return
 
-    if self.next_speed_limit:
-      current_latitude = gps_position.get("latitude")
-      current_longitude = gps_position.get("longitude")
+    self.next_speed_limit = limit
+    if self.map_speed_limit < limit:
+      lookahead = self.frogpilot_toggles.map_speed_lookahead_higher
+    elif self.map_speed_limit > limit:
+      lookahead = self.frogpilot_toggles.map_speed_lookahead_lower
+    else:
+      return
 
-      next_latitude = next_map_speed_limit.get("latitude")
-      next_longitude = next_map_speed_limit.get("longitude")
-
-      distance_to_upcoming = calculate_distance_to_point(current_latitude * CV.DEG_TO_RAD, current_longitude * CV.DEG_TO_RAD, next_latitude * CV.DEG_TO_RAD, next_longitude * CV.DEG_TO_RAD)
-
-      if self.map_speed_limit < self.next_speed_limit:
-        max_lookahead = self.frogpilot_toggles.map_speed_lookahead_higher * v_ego
-      elif self.map_speed_limit > self.next_speed_limit:
-        max_lookahead = self.frogpilot_toggles.map_speed_lookahead_lower * v_ego
-      else:
-        max_lookahead = 0
-
-      if distance_to_upcoming < max_lookahead:
-        self.map_speed_limit = self.next_speed_limit
+    if distance < lookahead * v_ego:
+      self.map_speed_limit = limit
+    elif self.frogpilot_toggles.slc_early_slowdown and limit < self.map_speed_limit and math.isfinite(distance):
+      try:
+        if 0 <= time.time() - os.stat(self.next_limit_path).st_mtime <= MAP_TIMEOUT:
+          return distance, (lat, lon, limit)
+      except OSError:
+        pass
 
   def update_override(self, v_cruise, v_cruise_diff, v_ego, v_ego_diff, sm):
     self.override_slc = self.overridden_speed > self.target + self.offset > 0

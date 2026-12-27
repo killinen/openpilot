@@ -231,6 +231,9 @@ struct FrogPilotPlan @0xa1680744031fdb2d {
   mapCurveSource @40 :Text;
   mapCurveSpeed @41 :Float32;
   mapCurveControllingSpeed @42 :Bool;
+  slcApproachSpeed @43 :Float32;
+  slcApproachDistance @44 :Float32 = -1;  # meters, negative when the sign is not controlling cruise
+  slcMapSpeedLimitOffset @45 :Float32;
 }
 
 struct FrogPilotRadarState @0xcb9fd56c7057593a {

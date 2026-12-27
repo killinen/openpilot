@@ -540,6 +540,22 @@
         <source>LIMIT</source>
         <translation type="gpt-5-generated">SINIR</translation>
     </message>
+    <message>
+        <source>Speed limit ahead</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 %2 · %3 %4</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>m</source>
+        <translation type="unfinished">m</translation>
+    </message>
+    <message>
+        <source>ft</source>
+        <translation type="unfinished">ft</translation>
+    </message>
 </context>
 <context>
     <name>FrogPilotConfirmationDialog</name>
@@ -2604,6 +2620,14 @@
     </message>
     <message>
         <source>&lt;b&gt;Take curves with up to 15% less lateral acceleration when it is freezing.&lt;/b&gt; Starts at 3 °C and is full at 0 °C. Requires a car that reports the outside temperature.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Slow Down Before Lower Speed Limits</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use downloaded maps to slow gradually toward the next lower limit, including your offset, by the sign. Leave Lower Limit Lookahead Time at zero for automatic timing. Map errors can cause unexpected slowing.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

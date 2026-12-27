@@ -248,6 +248,12 @@ class LongitudinalPlanner:
       output_a_target = min(output_a_target_mpc, output_a_target_e2e)
       self.output_should_stop = output_should_stop_e2e or output_should_stop_mpc
 
+    # A flat capped trajectory has zero slope. Give the scalar API speed feedback
+    # with a one-second time constant, preserving stronger braking and planner limits.
+    approach_speed = sm['frogpilotPlan'].slcApproachSpeed
+    if not frogpilot_toggles.old_long_api and not reset_state and 0 < approach_speed < v_ego:
+      output_a_target = min(output_a_target, max(approach_speed - v_ego, -1.0))
+
     self.output_a_target = np.clip(output_a_target, accel_clip[0], accel_clip[1])
     self.prev_accel_clip = accel_clip
 

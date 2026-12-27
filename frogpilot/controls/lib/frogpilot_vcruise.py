@@ -18,6 +18,8 @@ class FrogPilotVCruise:
 
     self.override_force_stop_timer = 0
 
+    self.slc_approach_distance = -1.
+    self.slc_approach_speed = 0.
     self.set_speed = 0
 
   def update(self, gps_position, now, time_validated, v_cruise, v_ego, sm, frogpilot_toggles):
@@ -48,7 +50,8 @@ class FrogPilotVCruise:
     self.slc.frogpilot_toggles = frogpilot_toggles
 
     if frogpilot_toggles.speed_limit_controller:
-      self.slc.update_limits(sm["frogpilotCarState"].dashboardSpeedLimit, gps_position, sm["frogpilotNavigation"].navigationSpeedLimit, now, time_validated, v_cruise, v_ego, sm)
+      self.slc.update_limits(sm["frogpilotCarState"].dashboardSpeedLimit, gps_position, sm["frogpilotNavigation"].navigationSpeedLimit, now, time_validated, v_cruise, v_ego, sm,
+                             v_ego_diff, self.frogpilot_planner.frogpilot_acceleration.min_accel)
       self.slc.update_override(v_cruise, v_cruise_diff, v_ego, v_ego_diff, sm)
 
       self.slc_offset = self.slc.offset
@@ -63,11 +66,18 @@ class FrogPilotVCruise:
       self.slc_target = 0
 
     # What the car would drive without a curve.
+    self.slc_approach_speed = 0.
     self.set_speed = v_cruise
     if frogpilot_toggles.speed_limit_controller:
       slc_speed = max(self.slc.overridden_speed, self.slc_target + self.slc_offset) - v_ego_diff
+      if self.slc.approach_speed and not self.slc.overridden_speed:
+        # Even after early confirmation, approach gradually from the current road limit.
+        slc_speed = self.slc.map_speed_limit + self.slc.offset_for(self.slc.map_speed_limit) - v_ego_diff
       if slc_speed >= CRUISING_SPEED:
         self.set_speed = min(self.set_speed, slc_speed)
+        if not self.slc.overridden_speed and 0 < self.slc.approach_speed < self.set_speed:
+          self.slc_approach_speed = self.slc.approach_speed
+          self.set_speed = self.slc_approach_speed
 
     # FrogsGoMoo's Curve Speed Controller
     # Training gates itself on longActive, so it only records while the driver controls speed.
@@ -108,5 +118,11 @@ class FrogPilotVCruise:
       # Only bypass the normal turn acceleration limit when CSC lowers the cap.
       self.csc_controlling_speed &= CRUISING_SPEED <= self.csc_target < self.set_speed
       v_cruise = min(csc_target, self.set_speed)
+
+    # Report the sign only when its cap wins arbitration and longitudinal control is active.
+    self.slc_approach_distance = -1.
+    if self.slc_approach_speed > 0 and not self.csc_controlling_speed and not self.forcing_stop:
+      if sm["controlsState"].enabled and sm["carControl"].longActive and not sm["carState"].gasPressed:
+        self.slc_approach_distance = self.slc.approach_distance
 
     return v_cruise

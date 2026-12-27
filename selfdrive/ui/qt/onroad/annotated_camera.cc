@@ -73,9 +73,14 @@ void AnnotatedCameraWidget::updateState(const UIState &s, const FrogPilotUIState
 
   auto speed_limit_sign = nav_instruction.getSpeedLimitSign();
   if (frogpilot_toggles.value("show_speed_limits").toBool() || frogpilot_toggles.value("speed_limit_controller").toBool()) {
-    speedLimit = frogpilotPlan.getSlcOverriddenSpeed() != 0 ? frogpilotPlan.getSlcOverriddenSpeed() : frogpilotPlan.getSlcSpeedLimit();
+    // Early confirmation changes the accepted target before the current road limit changes.
+    const bool approaching = frogpilotPlan.getSlcApproachDistance() >= 0;
+    speedLimit = approaching ? frogpilotPlan.getSlcMapSpeedLimit() : frogpilotPlan.getSlcSpeedLimit();
+    if (frogpilotPlan.getSlcOverriddenSpeed() != 0) {
+      speedLimit = frogpilotPlan.getSlcOverriddenSpeed();
+    }
     if (frogpilotPlan.getSlcOverriddenSpeed() == 0 && !frogpilot_toggles.value("show_speed_limit_offset").toBool()) {
-      speedLimit += frogpilotPlan.getSlcSpeedLimitOffset();
+      speedLimit += approaching ? frogpilotPlan.getSlcMapSpeedLimitOffset() : frogpilotPlan.getSlcSpeedLimitOffset();
     }
   } else {
     speedLimit = nav_alive ? nav_instruction.getSpeedLimit() : 0.0;

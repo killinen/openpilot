@@ -179,6 +179,10 @@ class FrogPilotPlanner:
 
     frogpilotPlan.roadCurvature = self.road_curvature
 
+    frogpilotPlan.slcApproachSpeed = self.frogpilot_vcruise.slc_approach_speed
+    frogpilotPlan.slcApproachDistance = self.frogpilot_vcruise.slc_approach_distance
+    if frogpilotPlan.slcApproachDistance >= 0:
+      frogpilotPlan.slcMapSpeedLimitOffset = self.frogpilot_vcruise.slc.offset_for(self.frogpilot_vcruise.slc.map_speed_limit)
     frogpilotPlan.slcMapSpeedLimit = self.frogpilot_vcruise.slc.map_speed_limit
     frogpilotPlan.slcMapboxSpeedLimit = self.frogpilot_vcruise.slc.mapbox_limit
     frogpilotPlan.slcNextSpeedLimit = self.frogpilot_vcruise.slc.next_speed_limit

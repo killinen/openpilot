@@ -493,6 +493,7 @@ frogpilot_default_params: list[tuple[str, str | bytes, int, str]] = [
   ("SLCConfirmation", "0", 0, "0"),
   ("SLCConfirmationHigher", "0", 0, "0"),
   ("SLCConfirmationLower", "0", 0, "0"),
+  ("SLCEarlySlowdown", "0", 0, "0"),
   ("SLCFallback", "2", 1, "0"),
   ("SLCLookaheadHigher", "0", 2, "0"),
   ("SLCLookaheadLower", "0", 2, "0"),
@@ -1085,6 +1086,7 @@ class FrogPilotVariables:
 
     toggle.speed_limit_controller = toggle.openpilot_longitudinal and (params.get_bool("SpeedLimitController") if tuning_level >= level["SpeedLimitController"] else default.get_bool("SpeedLimitController"))
     toggle.force_mph_dashboard = toggle.speed_limit_controller and (params.get_bool("ForceMPHDashboard") if tuning_level >= level["ForceMPHDashboard"] else default.get_bool("ForceMPHDashboard"))
+    toggle.slc_early_slowdown = toggle.speed_limit_controller and params.get_bool("SLCEarlySlowdown")
     toggle.map_speed_lookahead_higher = params.get_int("SLCLookaheadHigher") if toggle.speed_limit_controller and tuning_level >= level["SLCLookaheadHigher"] else default.get_int("SLCLookaheadHigher")
     toggle.map_speed_lookahead_lower = params.get_int("SLCLookaheadLower") if toggle.speed_limit_controller and tuning_level >= level["SLCLookaheadLower"] else default.get_int("SLCLookaheadLower")
     toggle.set_speed_limit = toggle.speed_limit_controller and (params.get_bool("SetSpeedLimit") if tuning_level >= level["SetSpeedLimit"] else default.get_bool("SetSpeedLimit"))
