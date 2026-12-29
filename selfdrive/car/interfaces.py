@@ -121,10 +121,9 @@ class CarInterfaceBase(ABC):
   def apply(self, c: car.CarControl, now_nanos: int, frogpilot_toggles) -> tuple[car.CarControl.Actuators, list[tuple[int, int, bytes, int]]]:
     return self.CC.update(c, self.CS, now_nanos, frogpilot_toggles)
 
-  @staticmethod
-  def get_steer_max(CP) -> float:
-    """Maximum request in the vehicle's normalized steering command units."""
-    return 1.0
+  def get_steer_limited_threshold(self) -> float:
+    # Difference between requested and applied steer that counts as limited by the car.
+    return 1e-2
 
   @staticmethod
   def get_pid_accel_limits(CP, current_speed, cruise_speed):

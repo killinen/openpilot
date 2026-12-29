@@ -5,7 +5,7 @@ from panda import Panda
 from openpilot.common.numpy_fast import interp
 from openpilot.selfdrive.car import create_button_events, get_safety_config
 from openpilot.selfdrive.car.interfaces import CarInterfaceBase
-from openpilot.selfdrive.car.i30.values import Buttons, CarControllerParams, I30SteeringCommandMode, TrqiSteerLimitParams, i30_uses_trqi_steering
+from openpilot.selfdrive.car.i30.values import Buttons, CarControllerParams, TRQI_TORQUE_TUNE, TrqiSteerLimitParams, i30_uses_trqi_steering
 
 ButtonType = car.CarState.ButtonEvent.Type
 EventName = car.CarEvent.EventName
@@ -38,7 +38,7 @@ class CarInterface(CarInterfaceBase):
     return float(interp(v_ego, [0.0, 10.0, 20.0, 25.0, 27.8, 40.0], [1.08, 1.08, 1.08, 1.08, 1.0, 1.0]))
 
   def get_torque_friction_threshold(self) -> float:
-    # With SteerFriction 0.14 this keeps the near-zero-error gain of 0.07 at 0.3,
+    # With SteerFriction 0.117 (1.4 Nm) this keeps the near-zero-error gain of half that friction at 0.3,
     # adding friction torque only for errors above 0.3 m/s^2 (curve-exit sticking).
     return TRQI_FRICTION_THRESHOLD if i30_uses_trqi_steering() else super().get_torque_friction_threshold()
 
@@ -56,11 +56,10 @@ class CarInterface(CarInterfaceBase):
       return TRQI_LANE_CHANGE_CURVATURE_GAIN
     return super().get_lane_change_curvature_gain(v_ego)
 
-  @staticmethod
-  def get_steer_max(CP) -> float:
-    if CP.steeringMode == I30SteeringCommandMode.TRQI_TQ_DELTA:
-      return TrqiSteerLimitParams.MAX_STEERING_TQ / TrqiSteerLimitParams.STEER_MAX
-    return 1.0
+  def get_steer_limited_threshold(self) -> float:
+    if i30_uses_trqi_steering():
+      return TrqiSteerLimitParams.LIMITED_GAP / TrqiSteerLimitParams.STEER_MAX
+    return super().get_steer_limited_threshold()
 
   @staticmethod
   def get_pid_accel_limits(CP, current_speed, cruise_speed):
@@ -113,6 +112,9 @@ class CarInterface(CarInterfaceBase):
       ret.longitudinalTuning.kiV = [0.02, 0.025, 0.03]
 
     CarInterfaceBase.configure_torque_tune(candidate, ret.lateralTuning)
+    if i30_uses_trqi_steering():
+      ret.lateralTuning.torque.latAccelFactor = TRQI_TORQUE_TUNE.LAT_ACCEL_FACTOR
+      ret.lateralTuning.torque.friction = TRQI_TORQUE_TUNE.FRICTION
 
     return ret
 

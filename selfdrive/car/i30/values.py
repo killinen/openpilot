@@ -63,14 +63,30 @@ class SteerLimitParams:  # controls running @ 100hz
   STEER_DRIVER_FACTOR = 0         # We use these only for apply_driver_steer_torque_limits() compliance
 
 
+class TorqueTune:
+  LAT_ACCEL_FACTOR: float
+  FRICTION: float
+
+
+class SSC_TORQUE_TUNE(TorqueTune):  # as in torque_data/override.toml
+  LAT_ACCEL_FACTOR = 2.2200457811703953
+  FRICTION = 0.14039920986586393
+
+
+class TRQI_TORQUE_TUNE(TorqueTune):  # per steering unit of TrqiSteerLimitParams.STEER_MAX, 12 Nm
+  LAT_ACCEL_FACTOR = 2.664055  # m/s^2
+  FRICTION = 0.116999
+
+
 class TrqiSteerLimitParams:  # controls running @ 100hz
-  # 0x232 uses signed desired EPS output torque in Ncm. Keep the openpilot-side
-  # nominal scale fixed at 10 Nm per unit, with 20% extra command headroom.
+  # 0x232 uses signed desired EPS output torque in Ncm. Steer 1.0 is the full 12 Nm.
   MAX_STEERING_TQ = 1200.0
   STEER_DELTA_UP = 6.0
   STEER_DELTA_DOWN = 6.0
   STEER_STEP = 1
-  STEER_MAX = 1000.0
+  STEER_MAX = MAX_STEERING_TQ
+  # The integrator freezes while the applied command is further than this from the request.
+  LIMITED_GAP = 10.0
 
   # Catch-up slew: when the applied command lags the request by more than
   # CATCHUP_GAP, both windup and unwind may move CATCHUP_DELTA per frame instead

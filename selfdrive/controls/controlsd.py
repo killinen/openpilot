@@ -880,7 +880,8 @@ class Controls:
         self.steer_limited_by_safety = abs(CC.actuators.steeringAngleDeg - CO.actuatorsOutput.steeringAngleDeg) > \
                                               STEER_ANGLE_SATURATION_THRESHOLD
       else:
-        self.steer_limited_by_safety = abs(CC.actuators.steer - CO.actuatorsOutput.steer) > 1e-2
+        self.steer_limited_by_safety = abs(CC.actuators.steer - CO.actuatorsOutput.steer) > \
+                                              self.CI.get_steer_limited_threshold()
 
       if self.CP.carName == "i30" and CC.latActive:
         self.i30_trqi_out_tq_limited = i30_uses_trqi_steering() and abs(CS.steeringTorqueEps) > TRQI_OUT_TQ_LIMIT_THRESHOLD

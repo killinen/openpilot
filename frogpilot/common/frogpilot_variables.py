@@ -16,6 +16,7 @@ from openpilot.common.conversions import Conversions as CV
 from openpilot.common.params import Params
 from openpilot.selfdrive.car import gen_empty_fingerprint
 from openpilot.selfdrive.car.gm.values import GMFlags
+from openpilot.selfdrive.car.i30.torque_unit import convert_stored_torque_tune
 from openpilot.selfdrive.car.interfaces import TORQUE_SUBSTITUTE_PATH, NNFF_SUBSTITUTE_PATH, CarInterfaceBase
 from openpilot.selfdrive.car.mock.values import CAR as MOCK
 from openpilot.selfdrive.car.subaru.values import SubaruFlags
@@ -651,6 +652,9 @@ class FrogPilotVariables:
     distance_conversion = 1 if toggle.is_metric else CV.FOOT_TO_METER
     small_distance_conversion = 1 if toggle.is_metric else CV.INCH_TO_CM
     speed_conversion = CV.KPH_TO_MS if toggle.is_metric else CV.MPH_TO_MS
+
+    # Also runs after a settings backup is restored.
+    convert_stored_torque_tune(params)
 
     msg_bytes = params.get("CarParams" if started else "CarParamsPersistent", block=started)
     if msg_bytes:

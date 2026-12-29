@@ -1,4 +1,4 @@
-"""TRQI headroom must not rescale ordinary torque or relax driver takeover."""
+"""TRQI torque limits: 12 Nm at steer 1.0, slew, and driver takeover. Requests are written in Ncm."""
 from types import SimpleNamespace
 
 import pytest
@@ -14,7 +14,7 @@ from openpilot.selfdrive.car.i30.tests.test_steering_mode import controller_modu
 @pytest.mark.parametrize('toggle,trqi', [(b'0', False), (b'1', True)])
 def test_safety_param_tracks_selected_backend(tmp_path, monkeypatch, toggle, trqi):
   controller_modules(tmp_path, monkeypatch, toggle)
-  monkeypatch.setattr(CarInterfaceBase, 'configure_torque_tune', lambda *args: None)
+  monkeypatch.setattr(CarInterfaceBase, 'configure_torque_tune', lambda candidate, tune: tune.init('torque'))
   cp = car.CarParams.new_message()
   CarInterface._get_params(cp, None, None, None, False, False, None)
   assert cp.safetyConfigs[0].safetyParam == Panda.FLAG_I30_LONGITUDINAL | (Panda.FLAG_I30_TRQI if trqi else 0)
@@ -26,15 +26,15 @@ def state(output_torque=0.0, pressed=False, snr_diff_mv=0.0, requested=False, pe
                          trqi_snr_diff_mv=snr_diff_mv, trqi_snr_passthrough_requested=requested, trqi_snr_passthrough_pending=pending)
 
 
-def command(steer, lane_change_left=False, lane_change_right=False):
+def command(request_ncm, lane_change_left=False, lane_change_right=False):
   cc = car.CarControl.new_message(latActive=True, leftBlinker=lane_change_left, rightBlinker=lane_change_right)
-  cc.actuators.steer = steer
+  cc.actuators.steer = request_ncm / 1200
   return cc.as_reader()
 
 
-def run(controller, steer, frames, **kw):
+def run(controller, request_ncm, frames, **kw):
   cmd_kw = {k: kw.pop(k) for k in ('lane_change_left', 'lane_change_right') if k in kw}
-  return [demand(controller.update(command(steer, **cmd_kw), state(**kw), 0, SimpleNamespace())[1]) for _ in range(frames)]
+  return [demand(controller.update(command(request_ncm, **cmd_kw), state(**kw), 0, SimpleNamespace())[1]) for _ in range(frames)]
 
 
 def demand(messages):
@@ -47,7 +47,7 @@ def demand(messages):
 def test_reaches_twelve_nm_with_nominal_engage_ramp_then_catchup(tmp_path, monkeypatch, sign):
   _, values, module = controller_modules(tmp_path, monkeypatch, b'1')
   controller, _ = new_controller(module)
-  cc = command(sign*1.2)
+  cc = command(sign*1200)
   outputs = []
   for _ in range(205):
     applied, messages = controller.update(cc, state(), 0, SimpleNamespace())
@@ -59,16 +59,16 @@ def test_reaches_twelve_nm_with_nominal_engage_ramp_then_catchup(tmp_path, monke
   assert max(steps[:limits.CATCHUP_ENGAGE_FRAMES - 1]) == 6
   assert max(steps) == 15
   assert outputs[-1] == sign*1200
-  assert applied.steer == pytest.approx(sign*1.2)
-  applied, messages = controller.update(command(sign*1.5), state(), 0, SimpleNamespace())
+  assert applied.steer == pytest.approx(sign*1.0)
+  applied, messages = controller.update(command(sign*1500), state(), 0, SimpleNamespace())
   assert demand(messages) == sign*1200
-  assert values.TrqiSteerLimitParams.STEER_MAX == 1000
+  assert values.TrqiSteerLimitParams.STEER_MAX == 1200
 
 
 def settled(module, tq, frames=200):
   controller, _ = new_controller(module)
   for _ in range(frames):
-    controller.update(command(tq / 1000), state(), 0, SimpleNamespace())
+    controller.update(command(tq), state(), 0, SimpleNamespace())
   assert controller.last_trqi_tq == pytest.approx(tq)
   return controller
 
@@ -77,7 +77,7 @@ def settled(module, tq, frames=200):
 def test_catchup_unwinds_curve_exit_and_returns_to_nominal(tmp_path, monkeypatch, sign):
   _, _, module = controller_modules(tmp_path, monkeypatch, b'1')
   controller = settled(module, sign*1000)
-  outputs = [demand(controller.update(command(-sign*1.0), state(), 0, SimpleNamespace())[1]) for _ in range(200)]
+  outputs = [demand(controller.update(command(-sign*1000), state(), 0, SimpleNamespace())[1]) for _ in range(200)]
   steps = [b-a for a, b in zip([sign*1000, *outputs], outputs, strict=False)]
   assert steps[0] == -sign*15
   # Once within the gap the nominal 6 Ncm/frame finishes the move.
@@ -89,9 +89,9 @@ def test_catchup_unwinds_curve_exit_and_returns_to_nominal(tmp_path, monkeypatch
 def test_small_gap_keeps_nominal_slew(tmp_path, monkeypatch):
   _, _, module = controller_modules(tmp_path, monkeypatch, b'1')
   controller = settled(module, 200)
-  _, messages = controller.update(command(.5), state(), 0, SimpleNamespace())
+  _, messages = controller.update(command(500), state(), 0, SimpleNamespace())
   assert demand(messages) == 206  # gap exactly 300 does not boost
-  _, messages = controller.update(command(.51), state(), 0, SimpleNamespace())
+  _, messages = controller.update(command(510), state(), 0, SimpleNamespace())
   assert demand(messages) == 221  # 304 > 300 boosts
 
 
@@ -108,13 +108,13 @@ def test_driver_flags_block_catchup_both_ways_with_holdoff(tmp_path, monkeypatch
   holdoff = values.TrqiSteerLimitParams.CATCHUP_HOLDOFF_FRAMES
   for v_ego in (8.0, 30.0):
     controller = settled(module, sign*1000)
-    assert run(controller, -sign*1.0, 1, v_ego=v_ego, **driver) == [sign*994]
-    outputs = run(controller, -sign*1.0, holdoff, v_ego=v_ego)
+    assert run(controller, -sign*1000, 1, v_ego=v_ego, **driver) == [sign*994]
+    outputs = run(controller, -sign*1000, holdoff, v_ego=v_ego)
     # Nominal slew for the driver frame plus holdoff - 1 frames, then catch-up.
     assert outputs[holdoff - 2] == sign*(994 - 6*(holdoff - 1))
     assert outputs[holdoff - 1] == outputs[holdoff - 2] - sign*15
   controller = settled(module, 0)
-  assert run(controller, sign*1.0, 1, v_ego=8.0, **driver) == [sign*6]
+  assert run(controller, sign*1000, 1, v_ego=8.0, **driver) == [sign*6]
 
 
 @pytest.mark.parametrize('kw', [dict(pending=True), dict(snr_diff_mv=600.0), dict(pending=True, snr_diff_mv=600.0)])
@@ -125,7 +125,7 @@ def test_short_sensor_spike_keeps_catchup(tmp_path, monkeypatch, kw):
   controller = settled(module, 0)
   outputs = []
   for _ in range(3):
-    outputs += run(controller, 1.2, CONFIRM - 1, **kw) + run(controller, 1.2, 1)
+    outputs += run(controller, 1200, CONFIRM - 1, **kw) + run(controller, 1200, 1)
   assert outputs == [15*(i + 1) for i in range(3*CONFIRM)]
 
 
@@ -133,7 +133,7 @@ def test_short_sensor_spike_keeps_catchup(tmp_path, monkeypatch, kw):
 def test_lasting_pending_blocks_both_ways_with_holdoff(tmp_path, monkeypatch, sign):
   _, values, module = controller_modules(tmp_path, monkeypatch, b'1')
   holdoff = values.TrqiSteerLimitParams.CATCHUP_HOLDOFF_FRAMES
-  for start, target, first in ((1000, -1.0, -1), (0, 1.2, 1)):
+  for start, target, first in ((1000, -1000, -1), (0, 1200, 1)):
     controller = settled(module, sign*start)
     outputs = run(controller, sign*target, CONFIRM, v_ego=8.0, pending=True)
     outputs += run(controller, sign*target, holdoff, v_ego=8.0)
@@ -147,7 +147,7 @@ def test_analog_only_driver_estimate_keeps_low_speed_unwind(tmp_path, monkeypatc
   _, values, module = controller_modules(tmp_path, monkeypatch, b'1')
   limit = values.TrqiSteerLimitParams.CATCHUP_ANALOG_UNWIND_MAX_SPEED
   controller = settled(module, sign*1000)
-  outputs = run(controller, -sign*1.0, 90, v_ego=limit - 1.0, snr_diff_mv=200.0)
+  outputs = run(controller, -sign*1000, 90, v_ego=limit - 1.0, snr_diff_mv=200.0)
   steps = [b-a for a, b in zip([sign*1000, *outputs], outputs, strict=False)]
   assert steps[0] == -sign*15
   # Crossing zero into the opposite windup stays nominal while the analog hold-off lasts.
@@ -156,7 +156,7 @@ def test_analog_only_driver_estimate_keeps_low_speed_unwind(tmp_path, monkeypatc
   assert all(abs(st) <= 6 for st in steps[crossed + 1:])
   # Above the speed limit the analog estimate blocks unwind too.
   controller = settled(module, sign*1000)
-  outputs = run(controller, -sign*1.0, CONFIRM, v_ego=limit + 1.0, snr_diff_mv=200.0)
+  outputs = run(controller, -sign*1000, CONFIRM, v_ego=limit + 1.0, snr_diff_mv=200.0)
   assert outputs[-1] == outputs[-2] - sign*6
 
 
@@ -164,7 +164,7 @@ def test_analog_only_driver_estimate_keeps_low_speed_unwind(tmp_path, monkeypatc
 def test_analog_threshold_blocks_windup(tmp_path, monkeypatch, mv, step):
   _, _, module = controller_modules(tmp_path, monkeypatch, b'1')
   controller = settled(module, 0)
-  outputs = run(controller, 1.0, CONFIRM, v_ego=12.0, snr_diff_mv=mv)
+  outputs = run(controller, 1000, CONFIRM, v_ego=12.0, snr_diff_mv=mv)
   assert outputs[:-1] == [15*(i + 1) for i in range(CONFIRM - 1)]
   assert outputs[-1] - outputs[-2] == step
 
@@ -177,10 +177,10 @@ def test_lane_change_blocks_catchup_with_holdoff(tmp_path, monkeypatch, signal):
   # Physical blinker, or the model lane change (CC blinkers) outlasting it.
   _, values, module = controller_modules(tmp_path, monkeypatch, b'1')
   controller = settled(module, 1000)
-  on = run(controller, -1.0, 100, **signal)
+  on = run(controller, -1000, 100, **signal)
   assert on[-1] == 1000 - 6*100
   holdoff = values.TrqiSteerLimitParams.CATCHUP_LANE_CHANGE_HOLDOFF_FRAMES
-  off = run(controller, -1.0, holdoff)
+  off = run(controller, -1000, holdoff)
   # Nominal for holdoff - 1 frames after the signal clears, then catch-up resumes.
   assert off[holdoff - 2] == on[-1] - 6*(holdoff - 1)
   assert off[holdoff - 1] == off[holdoff - 2] - 15
@@ -191,7 +191,7 @@ def test_lane_change_gate_needs_speed_above_threshold(tmp_path, monkeypatch, sig
   # Junction or roundabout below 50 km/h with the blinker on keeps catch-up.
   _, _, module = controller_modules(tmp_path, monkeypatch, b'1')
   controller = settled(module, 1000)
-  assert run(controller, -1.0, 1, v_ego=12.0, **signal) == [985]
+  assert run(controller, -1000, 1, v_ego=12.0, **signal) == [985]
 
 
 def test_lane_change_gate_latches_for_the_episode(tmp_path, monkeypatch):
@@ -199,36 +199,36 @@ def test_lane_change_gate_latches_for_the_episode(tmp_path, monkeypatch):
   limit = values.TrqiSteerLimitParams.CATCHUP_LANE_CHANGE_MIN_SPEED
   # Signal starts above the threshold, speed then drops below it: stays gated.
   controller = settled(module, 1000)
-  run(controller, 1.0, 10, v_ego=limit + 1.0, right_blinker=True)
-  assert run(controller, -1.0, 1, v_ego=limit - 3.0, right_blinker=True) == [994]
+  run(controller, 1000, 10, v_ego=limit + 1.0, right_blinker=True)
+  assert run(controller, -1000, 1, v_ego=limit - 3.0, right_blinker=True) == [994]
   # Below the threshold first, then accelerating above it: gated from then on.
   controller = settled(module, 1000)
-  assert run(controller, -1.0, 1, v_ego=limit - 3.0, right_blinker=True) == [985]
-  assert run(controller, -1.0, 1, v_ego=limit + 1.0, right_blinker=True) == [979]
-  assert run(controller, -1.0, 1, v_ego=limit - 3.0) == [973]
+  assert run(controller, -1000, 1, v_ego=limit - 3.0, right_blinker=True) == [985]
+  assert run(controller, -1000, 1, v_ego=limit + 1.0, right_blinker=True) == [979]
+  assert run(controller, -1000, 1, v_ego=limit - 3.0) == [973]
   # The latch clears once the hold-off has run out.
   controller = settled(module, 1000)
-  run(controller, 1.0, 10, v_ego=limit + 1.0, right_blinker=True)
-  run(controller, 1.0, values.TrqiSteerLimitParams.CATCHUP_LANE_CHANGE_HOLDOFF_FRAMES, v_ego=limit - 3.0)
-  assert run(controller, -1.0, 1, v_ego=limit - 3.0) == [985]
+  run(controller, 1000, 10, v_ego=limit + 1.0, right_blinker=True)
+  run(controller, 1000, values.TrqiSteerLimitParams.CATCHUP_LANE_CHANGE_HOLDOFF_FRAMES, v_ego=limit - 3.0)
+  assert run(controller, -1000, 1, v_ego=limit - 3.0) == [985]
 
 
 @pytest.mark.parametrize('v_ego,windup_step', [(15.0, 15), (19.44, 15), (22.22, 10.5), (25.0, 6), (33.0, 6)])
 def test_windup_catchup_fades_with_speed(tmp_path, monkeypatch, v_ego, windup_step):
   _, _, module = controller_modules(tmp_path, monkeypatch, b'1')
   controller, _ = new_controller(module)
-  run(controller, 0.0, 200, v_ego=v_ego)
+  run(controller, 0, 200, v_ego=v_ego)
   # Curve entry: a big request from zero grows at the speed-faded catch-up rate.
-  assert abs(run(controller, 1.0, 1, v_ego=v_ego)[0] - windup_step) <= 0.5
+  assert abs(run(controller, 1000, 1, v_ego=v_ego)[0] - windup_step) <= 0.5
 
 
 @pytest.mark.parametrize('sign', [-1, 1])
 def test_unwind_catchup_kept_at_highway_speed(tmp_path, monkeypatch, sign):
   _, _, module = controller_modules(tmp_path, monkeypatch, b'1')
   controller, _ = new_controller(module)
-  run(controller, sign*1.0, 200, v_ego=30.0)
+  run(controller, sign*1000, 200, v_ego=30.0)
   assert controller.last_trqi_tq == pytest.approx(sign*1000)
-  outputs = run(controller, -sign*1.0, 120, v_ego=30.0)
+  outputs = run(controller, -sign*1000, 120, v_ego=30.0)
   steps = [b-a for a, b in zip([sign*1000, *outputs], outputs, strict=False)]
   # Unwind toward zero at the full catch-up rate, then windup the other way at nominal.
   assert steps[0] == -sign*15
@@ -241,9 +241,9 @@ def test_unwind_catchup_kept_at_highway_speed(tmp_path, monkeypatch, sign):
 def test_catchup_respects_measured_output_guard(tmp_path, monkeypatch):
   _, _, module = controller_modules(tmp_path, monkeypatch, b'1')
   controller = settled(module, 600)
-  _, messages = controller.update(command(1.2), state(12.1), 0, SimpleNamespace())
+  _, messages = controller.update(command(1200), state(12.1), 0, SimpleNamespace())
   assert demand(messages) == 600
-  _, messages = controller.update(command(0.0), state(12.1), 0, SimpleNamespace())
+  _, messages = controller.update(command(0), state(12.1), 0, SimpleNamespace())
   assert demand(messages) == 585
 
 
@@ -254,12 +254,12 @@ def test_output_guard_reversal_unwinds_to_zero_and_holds(tmp_path, monkeypatch, 
   # must finish the unwind at zero rather than hold residual torque or wind up the other way.
   _, _, module = controller_modules(tmp_path, monkeypatch, b'1')
   controller = settled(module, sign*initial)
-  outputs = run(controller, -sign*1.0, 5, output_torque=12.1, pressed=True)
+  outputs = run(controller, -sign*1000, 5, output_torque=12.1, pressed=True)
   assert all(o*sign >= 0 for o in outputs)
   assert outputs[-1] == 0
   # Just below the threshold the reversal proceeds normally.
   controller = settled(module, sign*initial)
-  assert run(controller, -sign*1.0, 1, output_torque=11.9, pressed=True) == [sign*(initial - 6)]
+  assert run(controller, -sign*1000, 1, output_torque=11.9, pressed=True) == [sign*(initial - 6)]
 
 
 def test_overlapping_gates_must_all_clear(tmp_path, monkeypatch):
@@ -268,9 +268,9 @@ def test_overlapping_gates_must_all_clear(tmp_path, monkeypatch):
   holdoff = values.TrqiSteerLimitParams.CATCHUP_HOLDOFF_FRAMES
   lane_holdoff = values.TrqiSteerLimitParams.CATCHUP_LANE_CHANGE_HOLDOFF_FRAMES
   controller = settled(module, 1000)
-  run(controller, -1.0, 1, pressed=True, right_blinker=True)
-  run(controller, -1.0, 50, right_blinker=True)
-  outputs = run(controller, -1.0, max(holdoff, lane_holdoff) + 1)
+  run(controller, -1000, 1, pressed=True, right_blinker=True)
+  run(controller, -1000, 50, right_blinker=True)
+  outputs = run(controller, -1000, max(holdoff, lane_holdoff) + 1)
   steps = [b-a for a, b in zip(outputs, outputs[1:], strict=False)]
   # The driver hold-off has run out inside this window, but the lane-change hold-off (reloaded
   # 50 frames later) has not: nominal until it ends, then catch-up.
@@ -286,7 +286,7 @@ def test_driver_input_while_disengaged_holds_off_after_reengage(tmp_path, monkey
   off = car.CarControl.new_message(latActive=False).as_reader()
   for _ in range(5):
     controller.update(off, state(pressed=True), 0, SimpleNamespace())
-  outputs = run(controller, 1.0, engage + 1)
+  outputs = run(controller, 1000, engage + 1)
   steps = [b-a for a, b in zip([0, *outputs], outputs, strict=False)]
   assert all(st == 6 for st in steps[:engage - 1])
   assert steps[engage] == 15
@@ -298,7 +298,7 @@ def test_disengage_resets_catchup(tmp_path, monkeypatch):
   off = car.CarControl.new_message(latActive=False).as_reader()
   controller.update(off, state(), 0, SimpleNamespace())
   assert controller.last_trqi_tq == 0
-  _, messages = controller.update(command(1.0), state(), 0, SimpleNamespace())
+  _, messages = controller.update(command(1000), state(), 0, SimpleNamespace())
   assert demand(messages) == 6
 
 
@@ -306,35 +306,30 @@ def test_normal_range_torque_scale_is_preserved(tmp_path, monkeypatch):
   _, _, module = controller_modules(tmp_path, monkeypatch, b'1')
   controller, _ = new_controller(module)
   for _ in range(60):
-    applied, messages = controller.update(command(.3), state(), 0, SimpleNamespace())
-  assert demand(messages) == 300  # 0.3 still commands 3 Nm, not 3.6 Nm.
-  assert applied.steer == pytest.approx(.3)
+    applied, messages = controller.update(command(300), state(), 0, SimpleNamespace())
+  assert demand(messages) == 300
+  assert applied.steer == pytest.approx(.25)
 
 
 def test_measured_output_guard_allows_unwind_at_twelve_nm(tmp_path, monkeypatch):
   _, _, module = controller_modules(tmp_path, monkeypatch, b'1')
   controller, _ = new_controller(module)
   controller.last_trqi_tq = 1100
-  _, messages = controller.update(command(1.2), state(12.1), 0, SimpleNamespace())
+  _, messages = controller.update(command(1200), state(12.1), 0, SimpleNamespace())
   assert demand(messages) == 1100
-  _, messages = controller.update(command(.5), state(12.1), 0, SimpleNamespace())
+  _, messages = controller.update(command(500), state(12.1), 0, SimpleNamespace())
   assert demand(messages) == 1094
-  _, messages = controller.update(command(1.2), state(11.9), 0, SimpleNamespace())
+  _, messages = controller.update(command(1200), state(11.9), 0, SimpleNamespace())
   assert demand(messages) == 1100
 
 
-def test_pid_headroom_extends_without_changing_conversion(tmp_path, monkeypatch):
+def test_full_steer_is_the_twelve_nm_limit(tmp_path, monkeypatch):
   _, _, module = controller_modules(tmp_path, monkeypatch, b'1')
   _, cp = new_controller(module)
   cp.steerLimitTimer = .4
   tp = cp.lateralTuning.init('torque')
-  tp.latAccelFactor = 2.22
-  ci = object.__new__(CarInterface)
-  control = LatControlTorque(cp, ci, .01)
-  assert control.steer_max == pytest.approx(1.2)
+  tp.latAccelFactor = 2.664
+  control = LatControlTorque(cp, object.__new__(CarInterface), .01)
+  assert control.steer_max == 1.0
   assert control.pid.pos_limit == pytest.approx(2.664)
   assert control.pid.neg_limit == pytest.approx(-2.664)
-  assert ci.torque_from_lateral_accel_linear(.666, tp) == pytest.approx(.3)
-  cp.steeringMode = 'legacy_ssc'
-  assert CarInterface.get_steer_max(cp) == 1.0
-  assert CarInterfaceBase.get_steer_max(cp) == 1.0

@@ -13,11 +13,7 @@ not be interpreted as unassisted ECU torque measurements.
 The configured torque authority is increased 20%, from +/-10 to +/-12 Nm:
 
 - `TrqiSteerLimitParams.MAX_STEERING_TQ` is 1200 Ncm.
-- `STEER_MAX` stays at 1000 Ncm per nominal steering unit. Thus 0.3 still
-  commands 3 Nm; 1.2 units provides the additional 12 Nm headroom.
-- `CarInterface.get_steer_max` allows 1.2 units only for the TRQI backend.
-  Other interfaces and the legacy SSC backend retain 1.0. The lateral PID
-  uses this headroom without rescaling its ordinary-range P/I/feedforward.
+- `STEER_MAX` is also 1200 Ncm, so steer 1.0 is 12 Nm (see "Steering unit" below).
 - The measured EPS-output guard blocks further windup above 12 Nm while
   permitting unwind.
 - Panda accepts at most 1201 Ncm, preserving its existing 1 Ncm boundary
@@ -37,7 +33,7 @@ This is commanded torque headroom and an EPS-estimate guard, not an increase
 in the EPS hardware rating or a promise of exactly 20% more wheel torque.
 The 3 m/s² curvature acceleration limit is separate and is not changed here.
 
-Validation exercises both signs, unchanged ordinary-range conversion and
+Validation exercises both signs, the torque conversion and
 slew, measured-output windup/unwind, lateral PID headroom and the Panda
 transmit boundary with controls/CRC/counter/complement enforcement. Firmware
 host tests cover the +/-1200 Ncm clamp, out-of-range flags, monotonic mapping
@@ -49,6 +45,27 @@ controls checks. The full legacy Hyundai-community module also contains two
 0x231 delta-command tests that fail identically on the original source because
 that legacy command is not allowed by the transmit list. This change does not
 re-enable it.
+
+## Steering unit (2026-12-29)
+
+Until 2026-12-29 steer 1.0 was 10 Nm and the controller was allowed to ask for 1.2.
+Now steer 1.0 is the full 12 Nm and the range is the usual -1 to 1. The torque on
+the wheel is the same as before:
+
+- `TRQI_TORQUE_TUNE` holds the default tune in the new unit: latAccelFactor 2.220 x 1.2
+  = 2.664, friction 0.1404 / 1.2 = 0.117. Kp and Ki work on lateral acceleration and
+  don't change. Neither do the slew, catch-up and near-zero values, which are in Ncm.
+- The integrator still freezes at a 10 Ncm gap between request and applied command
+  (`LIMITED_GAP`). The general 0.01 limit would now be 12 Ncm.
+- `torque_unit.py` converts the saved SteerLatAccel and SteerFriction, and what torqued
+  has learned, at the first start. The saved default next to each setting tells its unit,
+  so an old settings backup is converted too.
+- Panda and the TRQI firmware count in Ncm and need no change.
+
+Logs from before the change have `actuators.steer` in the old unit. Tell them apart by
+`carParams.lateralTuning.torque.latAccelFactor` (2.22 or 2.66). After going back to older
+code, set SteerLatAccel to 2.22 and SteerFriction to 0.14 by hand; otherwise it steers
+about 17% too weakly.
 
 ## Catch-up slew (2026-11-17)
 

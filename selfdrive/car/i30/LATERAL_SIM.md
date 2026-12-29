@@ -52,6 +52,11 @@ helps one usually costs the other.
   are about 40% too high.
 - **After an EPS, car or TRQI map change.** Refit the plant first (see "Plant 2" in its `README.md`).
 
+## Units
+
+Since 2026-12-29 steer 1.0 on the car is 12 Nm. The simulator and the friction values below still use the
+old 10 Nm unit: SteerFriction on the car = simulated friction / 1.2, SteerLatAccel = simulated factor x 1.2.
+
 ## Decisions it informed
 
 - **2026-11-05:** SteerFriction 0.14 with threshold 0.6, plus the 50 ms setpoint filter (1bc81708a).

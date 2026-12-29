@@ -10,8 +10,8 @@ from openpilot.selfdrive.car.interfaces import CarInterfaceBase, FRICTION_THRESH
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 
 DT = 0.01
-LAT_ACCEL_FACTOR = 2.22
-FRICTION = 0.14
+LAT_ACCEL_FACTOR = 2.664
+FRICTION = 0.14 / 1.2
 V_EGO = 15.0
 ROAD = SimpleNamespace(roll=0.0, angleOffsetDeg=0.0)
 
@@ -21,9 +21,6 @@ class FakeCI:
 
   def __init__(self, threshold, tau):
     self.threshold, self.tau = threshold, tau
-
-  def get_steer_max(self, CP):
-    return 1.2
 
   def get_torque_friction_threshold(self):
     return self.threshold
@@ -108,9 +105,9 @@ def test_doubling_friction_and_threshold_only_adds_torque_above_old_threshold():
     pid_log = step(lac, error)
     return pid_log.f - error
 
-  assert friction_term(0.6, 0.14, 0.2) == pytest.approx(friction_term(0.3, 0.07, 0.2))
-  assert friction_term(0.3, 0.07, 0.5) == pytest.approx(0.07 * LAT_ACCEL_FACTOR)
-  assert friction_term(0.6, 0.14, 0.5) == pytest.approx(0.14 * LAT_ACCEL_FACTOR * 0.5 / 0.6)
+  assert friction_term(0.6, FRICTION, 0.2) == pytest.approx(friction_term(0.3, FRICTION / 2, 0.2))
+  assert friction_term(0.3, FRICTION / 2, 0.5) == pytest.approx(FRICTION / 2 * LAT_ACCEL_FACTOR)
+  assert friction_term(0.6, FRICTION, 0.5) == pytest.approx(FRICTION * LAT_ACCEL_FACTOR * 0.5 / 0.6)
 
 
 def test_lane_change_jerk_limit_only_for_trqi_above_60_kph(monkeypatch):

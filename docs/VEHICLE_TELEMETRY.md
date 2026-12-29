@@ -54,7 +54,8 @@ numbers are scoped to the collector, not globally to a device or route.
   wrap is not automatically discarded. This is a transmit counter, not proof of
   a fresh ADC conversion.
 - `carState.vEgo`: km/h; `carControl.latActive` and absolute normalized
-  `carControl.actuators.steer`: control context. Bus 1 `0x241` supplies the
+  `carControl.actuators.steer`: control context. With TRQI, 1.0 is 12 Nm since
+  2026-12-29 and was 10 Nm before. Bus 1 `0x241` supplies the
   CRC-checked relay state.
 - Bus 0 `0x350` HVAC frame: outside values `byte3/byte4 * 0.5 - 40`, blower and A/C
   request bits, compressor-load code. These are **provisional DBC candidates**,
