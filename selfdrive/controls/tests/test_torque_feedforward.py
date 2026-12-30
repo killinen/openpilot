@@ -110,7 +110,7 @@ def test_hrr_feedforward_preserves_controller_authority(direction, speed_kph):
 
 
 @pytest.mark.parametrize('speed_kph,torque', [(0, 0), (30, 0), (35, 0), (42.5, .05), (50, .1), (60, .1), (70, .1),
-                                              (80, .05), (90, 0), (95, 0), (130, 0)])
+                                              (80, .0675), (90, .035), (100, .0175), (110, 0), (130, 0)])
 def test_hrr_deadband_comp_speed_schedule(speed_kph, torque):
   assert controller(CAR.LEXUS_LS600h).torque_deadband_comp(speed_kph / 3.6) == pytest.approx(torque)
 
@@ -121,7 +121,7 @@ def test_deadband_comp_off_for_other_cars(speed_kph):
 
 
 @pytest.mark.parametrize('direction', [-1, 1])
-@pytest.mark.parametrize('speed_kph', [45, 60, 80])
+@pytest.mark.parametrize('speed_kph', [45, 60, 80, 90, 100])
 def test_hrr_deadband_comp_adds_shaped_torque(direction, speed_kph):
   speed = speed_kph / 3.6
   cs, params, llk = inputs(speed=speed)
@@ -136,7 +136,7 @@ def test_hrr_deadband_comp_adds_shaped_torque(direction, speed_kph):
   assert c.pid.neg_limit == pytest.approx(-(1 - d0) * 2.0)
 
 
-def test_hrr_deadband_comp_leaves_motorway_unchanged():
+def test_hrr_deadband_comp_off_above_110_kph():
   speed = 120 / 3.6
   cs, params, llk = inputs(speed=speed)
   hrr = controller(CAR.LEXUS_LS600h)
@@ -147,7 +147,7 @@ def test_hrr_deadband_comp_leaves_motorway_unchanged():
 
 def test_hrr_deadband_comp_limits_follow_speed():
   c = controller(CAR.LEXUS_LS600h)
-  for speed_kph, limit in ((60, 1.8), (130, 2.0), (60, 1.8)):
+  for speed_kph, limit in ((60, 1.8), (90, 1.93), (110, 2.0), (100, 1.965), (60, 1.8)):
     cs, params, llk = inputs(speed=speed_kph / 3.6)
     c.update(True, cs, FakeVM(), params, False, 0.0, False, .33, llk, None, None)
     assert c.pid.pos_limit == pytest.approx(limit)

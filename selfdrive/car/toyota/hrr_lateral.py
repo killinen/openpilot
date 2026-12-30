@@ -55,6 +55,6 @@ def torque_deadband_comp(v_ego: float) -> float:
   # more, so the wheel does not move until the command reaches about 0.2. At 30-70 km/h the car sat
   # 0.10-0.15 m right of where the model asked and steered too little of its small corrections.
   # In the LS600h sim (2026-11-22, 21 drives) 0.10 at 50-70 km/h cut slow tracking error 15% for 12%
-  # more torque rate. It starts at 35 km/h (almost no engaged data below, where torque_kp raises the gain) and is gone by
-  # 90 km/h, so the motorway tuning, where jitter matters most, is unchanged.
-  return float(interp(v_ego * 3.6, [35.0, 50.0, 70.0, 90.0], [0.0, 0.10, 0.10, 0.0]))
+  # more torque rate. Keeping 0.035 at 90 and tapering to zero at 110 reduced simulated slow error
+  # about 4% at 70-110 km/h for 4-5% more torque rate. Real steering jitter may increase more.
+  return float(interp(v_ego * 3.6, [35.0, 50.0, 70.0, 90.0, 110.0], [0.0, 0.10, 0.10, 0.035, 0.0]))
