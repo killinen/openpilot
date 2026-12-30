@@ -1,10 +1,6 @@
 [
   {
     "title": "Hello sir!",
-    "text": "This screen tells you what is new after an update. Tap \"Got it\" and it stays away.\n\nFixed: two crashes that could stop the video recording or the alert sounds for the rest of a drive."
-  },
-  {
-    "title": "New alerts at ACC stops",
-    "text": "\"ACC Waiting for You?\" shows when the car ahead drives off and ACC still holds you at the stop. This is our guess.\n\nPlease check if the dash asks you to confirm at the same time. That helps us find the car's own signal.\n\n\"ACC Released\" shows when ACC starts moving off.\n\nMerry Christmas and a Happy New Year!"
+    "text": "Below 60 km/h, steering corrections now get stronger as the speed drops: about 2x at 40 km/h, 4x at 30 km/h, up to 12x below 18 km/h. Before, they were the same at all speeds.\n\nAt 70-110 km/h, the car now responds more to small drifts in the lane. Before, its smallest steering commands often could not turn the wheel.\n\nHappy coming new year!"
   }
 ]
