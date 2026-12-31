@@ -239,6 +239,10 @@ struct FrogPilotPlan @0xa1680744031fdb2d {
   cameraCurveWrongDrives @48 :Int32;
   cameraCurveRightDrives @49 :Int32;
   cameraCurveWouldIgnore @50 :Bool;  # log only
+  laneHintSide @51 :Int32;  # -1 keep left, 1 keep right, 0 no known place here
+  laneHintDrives @52 :Int32;
+  laneHintDistance @53 :Float32;
+  laneHintWouldGive @54 :Bool;  # log only
 }
 
 struct FrogPilotRadarState @0xcb9fd56c7057593a {

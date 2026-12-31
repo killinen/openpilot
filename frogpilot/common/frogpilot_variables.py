@@ -118,6 +118,7 @@ KONIK_PATH = Path("/cache/use_konik")
 
 CAMERA_CURVES_PATH = Path("/data/camera_curves.bin")
 CURVE_MEMORY_PATH = Path("/data/curve_memory.bin")
+LANE_HINTS_PATH = Path("/data/lane_hints.bin")
 
 MAPD_PATH = Path("/data/media/0/osm/mapd")
 MAPS_PATH = Path("/data/media/0/osm/offline")

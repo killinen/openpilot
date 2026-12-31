@@ -19,6 +19,7 @@ from openpilot.frogpilot.controls.lib.frogpilot_acceleration import FrogPilotAcc
 from openpilot.frogpilot.controls.lib.frogpilot_events import FrogPilotEvents
 from openpilot.frogpilot.controls.lib.frogpilot_following import FrogPilotFollowing
 from openpilot.frogpilot.controls.lib.frogpilot_vcruise import FrogPilotVCruise
+from openpilot.frogpilot.controls.lib.lane_hints import LaneHints
 from openpilot.frogpilot.controls.lib.map_curves import MapCurves
 from openpilot.frogpilot.controls.lib.weather_checker import WeatherChecker
 
@@ -36,6 +37,7 @@ class FrogPilotPlanner:
 
     self.map_curves = MapCurves(self.CP)
     self.camera_curves = CameraCurves(self.map_curves.memory)
+    self.lane_hints = LaneHints()
 
     self.tracking_lead_filter = FirstOrderFilter(0, 0.5, DT_MDL)
 
@@ -118,6 +120,9 @@ class FrogPilotPlanner:
     if not sm["carState"].standstill:
       self.tracking_lead = self.update_lead_status()
 
+    # Only logged, it does not steer.
+    self.lane_hints.update(gps_position, v_ego, sm)
+
     self.v_cruise = self.frogpilot_vcruise.update(gps_position, now, time_validated, v_cruise, v_ego, sm, frogpilot_toggles)
 
     if gps_position and time_validated and frogpilot_toggles.weather_presets:
@@ -173,6 +178,11 @@ class FrogPilotPlanner:
     frogpilotPlan.laneWidthRight = self.lane_width_right
 
     frogpilotPlan.lateralCheck = self.lateral_check
+
+    frogpilotPlan.laneHintDistance = self.lane_hints.distance
+    frogpilotPlan.laneHintDrives = self.lane_hints.drives
+    frogpilotPlan.laneHintSide = self.lane_hints.side
+    frogpilotPlan.laneHintWouldGive = self.lane_hints.would_give
 
     frogpilotPlan.mapCurveControllingSpeed = self.frogpilot_vcruise.csc_controlling_speed and self.frogpilot_vcruise.csc.map_limiting
     frogpilotPlan.mapCurveCurvature = self.map_curves.curvature
