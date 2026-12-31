@@ -29,9 +29,11 @@ def cruise(monkeypatch):
   spec.loader.exec_module(module)
 
   planner = SimpleNamespace(frogpilot_acceleration=SimpleNamespace(min_accel=-1.), cem=SimpleNamespace(stop_light_detected=False), model_stopped=False,
-                            road_curvature_detected=True, model_length=100, map_curves=SimpleNamespace(update=noop))
+                            road_curvature_detected=True, model_length=100, map_curves=SimpleNamespace(update=noop),
+                            camera_curves=SimpleNamespace(update=noop))
   controller = module.FrogPilotVCruise(planner)
-  controller.csc = SimpleNamespace(target=20., target_set=True, update_target=noop, log_data=noop, get_target_lateral_acceleration=noop)
+  controller.csc = SimpleNamespace(target=20., target_set=True, update_target=noop, log_data=noop, get_curve_decel=noop,
+                                   get_target_lateral_acceleration=noop)
   controller.slc = SimpleNamespace(target=15., approach_speed=0., offset=0., overridden_speed=0., update_limits=noop, update_override=noop)
   sm = {
     "controlsState": SimpleNamespace(enabled=True, vCruiseCluster=108.),

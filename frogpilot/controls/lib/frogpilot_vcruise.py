@@ -87,6 +87,9 @@ class FrogPilotVCruise:
     lateral_acceleration = self.csc.get_target_lateral_acceleration(sm, frogpilot_toggles)
     self.frogpilot_planner.map_curves.update(gps_position, v_ego, self.set_speed, lateral_acceleration, sm, frogpilot_toggles)
 
+    # Only logged, it does not affect the speed.
+    self.frogpilot_planner.camera_curves.update(gps_position, v_ego, lateral_acceleration, self.csc.get_curve_decel(), sm, frogpilot_toggles)
+
     if v_ego > CRUISING_SPEED and sm["controlsState"].enabled and frogpilot_toggles.curve_speed_controller:
       self.csc.update_target(v_ego, sm, frogpilot_toggles)
 

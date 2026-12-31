@@ -116,6 +116,7 @@ HD_PATH = Path("/cache/use_HD")
 KONIK_LOGS_PATH = Path("/data/media/0/realdata_konik")
 KONIK_PATH = Path("/cache/use_konik")
 
+CAMERA_CURVES_PATH = Path("/data/camera_curves.bin")
 CURVE_MEMORY_PATH = Path("/data/curve_memory.bin")
 
 MAPD_PATH = Path("/data/media/0/osm/mapd")

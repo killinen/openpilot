@@ -234,6 +234,11 @@ struct FrogPilotPlan @0xa1680744031fdb2d {
   slcApproachSpeed @43 :Float32;
   slcApproachDistance @44 :Float32 = -1;  # meters, negative when the sign is not controlling cruise
   slcMapSpeedLimitOffset @45 :Float32;
+  cameraCurveSpeed @46 :Float32;
+  cameraCurveDistance @47 :Float32;
+  cameraCurveWrongDrives @48 :Int32;
+  cameraCurveRightDrives @49 :Int32;
+  cameraCurveWouldIgnore @50 :Bool;  # log only
 }
 
 struct FrogPilotRadarState @0xcb9fd56c7057593a {

@@ -13,6 +13,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import A_CHA
 
 from openpilot.frogpilot.common.frogpilot_utilities import calculate_lane_width, calculate_road_curvature
 from openpilot.frogpilot.common.frogpilot_variables import CRUISING_SPEED, MINIMUM_LATERAL_ACCELERATION, PLANNER_TIME, THRESHOLD, params, params_memory
+from openpilot.frogpilot.controls.lib.camera_curves import CameraCurves
 from openpilot.frogpilot.controls.lib.conditional_experimental_mode import ConditionalExperimentalMode
 from openpilot.frogpilot.controls.lib.frogpilot_acceleration import FrogPilotAcceleration
 from openpilot.frogpilot.controls.lib.frogpilot_events import FrogPilotEvents
@@ -34,6 +35,7 @@ class FrogPilotPlanner:
       self.CP = msg
 
     self.map_curves = MapCurves(self.CP)
+    self.camera_curves = CameraCurves(self.map_curves.memory)
 
     self.tracking_lead_filter = FirstOrderFilter(0, 0.5, DT_MDL)
 
@@ -141,6 +143,12 @@ class FrogPilotPlanner:
     frogpilotPlan.speedJerk = J_EGO_COST * self.frogpilot_following.speed_jerk
     frogpilotPlan.speedJerkStock = J_EGO_COST * self.frogpilot_following.base_speed_jerk
     frogpilotPlan.tFollow = self.frogpilot_following.t_follow
+
+    frogpilotPlan.cameraCurveDistance = self.camera_curves.distance
+    frogpilotPlan.cameraCurveRightDrives = self.camera_curves.right_drives
+    frogpilotPlan.cameraCurveSpeed = self.camera_curves.speed
+    frogpilotPlan.cameraCurveWouldIgnore = self.camera_curves.would_ignore
+    frogpilotPlan.cameraCurveWrongDrives = self.camera_curves.wrong_drives
 
     frogpilotPlan.cscControllingSpeed = self.frogpilot_vcruise.csc_controlling_speed
     frogpilotPlan.cscSpeed = self.frogpilot_vcruise.csc_target

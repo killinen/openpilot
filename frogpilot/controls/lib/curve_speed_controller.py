@@ -39,14 +39,14 @@ def curvature_gain(n):
   horizon = MODEL_HORIZON * (np.arange(n) / max(n - 1, 1))**2
   return np.interp(horizon, CURVATURE_GAIN_BP, CURVATURE_GAIN_V)
 
-def calculate_curve_speed_limit(orientation_rate, velocity, position, v_ego, lateral_acceleration, decel):
-  """Highest speed allowed now so that the car can slow at `decel` and reach every point on
-  the predicted path at or below the speed that gives `lateral_acceleration` there."""
+def curve_speed_limits(orientation_rate, velocity, position, v_ego, lateral_acceleration, decel):
+  """For every point on the predicted path the highest speed allowed now so that the car can slow at
+  `decel` and reach it at or below the speed that gives `lateral_acceleration` there."""
   orientation_rate = np.abs(np.asarray(orientation_rate, dtype=float))
   velocity = np.asarray(velocity, dtype=float)
   position = np.asarray(position, dtype=float)
   if not (len(orientation_rate) == len(velocity) == len(position) > 0):
-    return float("inf")
+    return np.zeros(0)
 
   # The path curvature is yaw rate over the model's own predicted speed; using v_ego would
   # underestimate it whenever the model already expects to slow down for the curve.
@@ -54,7 +54,12 @@ def calculate_curve_speed_limit(orientation_rate, velocity, position, v_ego, lat
   curve_speed_squared = lateral_acceleration / np.maximum(curvature, MIN_CURVATURE_EPS)
 
   braking_distance = np.maximum(position - v_ego * REACTION_TIME, 0)
-  return float(np.sqrt(np.min(curve_speed_squared + 2 * decel * braking_distance)))
+  return np.sqrt(curve_speed_squared + 2 * decel * braking_distance)
+
+def calculate_curve_speed_limit(orientation_rate, velocity, position, v_ego, lateral_acceleration, decel):
+  """Highest speed allowed now for the whole predicted path."""
+  limits = curve_speed_limits(orientation_rate, velocity, position, v_ego, lateral_acceleration, decel)
+  return float(np.min(limits)) if len(limits) else float("inf")
 
 class CurveSpeedController:
   def __init__(self, FrogPilotVCruise):
@@ -141,12 +146,14 @@ class CurveSpeedController:
       reduction = max(reduction, float(np.interp(sm["frogpilotCarState"].outsideTemperature, FREEZING_BP, FREEZING_REDUCTION_V)))
     return frogpilot_toggles.curve_speed_lateral_acceleration * (1 - reduction)
 
-  def update_target(self, v_ego, sm, frogpilot_toggles):
-    lateral_acceleration = self.get_target_lateral_acceleration(sm, frogpilot_toggles)
-
+  def get_curve_decel(self):
     # Brake no harder than the active deceleration profile lets the planner follow.
     min_accel = self.frogpilot_planner.frogpilot_acceleration.min_accel
-    decel = float(np.clip(-min_accel, CURVE_DECEL_MIN, CURVE_DECEL)) if min_accel < 0 else CURVE_DECEL
+    return float(np.clip(-min_accel, CURVE_DECEL_MIN, CURVE_DECEL)) if min_accel < 0 else CURVE_DECEL
+
+  def update_target(self, v_ego, sm, frogpilot_toggles):
+    lateral_acceleration = self.get_target_lateral_acceleration(sm, frogpilot_toggles)
+    decel = self.get_curve_decel()
 
     # Lane changes bend the predicted path without a curve in the road, so release gently instead.
     if sm["carState"].leftBlinker or sm["carState"].rightBlinker:
