@@ -208,3 +208,47 @@ def test_ls600h_controller_sends_hrr_torque():
 def test_ls600h_hrr_torque_command_clamps_to_scaled_range():
   assert toyotacan.clamp_hrr_torque_demand(801) == 800
   assert toyotacan.clamp_hrr_torque_demand(-801) == -800
+
+
+def hrr_torque(sends):
+  payload = next(s[2] for s in sends if s[0] == 0x160)
+  raw = payload[0] | ((payload[1] & 0xF) << 8)
+  return raw - 0x1000 if raw & 0x800 else raw
+
+
+def test_ls600h_engagement_starts_from_driver_torque():
+  toggles = build_toggles()
+  inactive = car.CarControl.new_message().as_reader()
+
+  def first_torques(steer, column_torque, frames=1):
+    controller, CS = build_controller(), build_car_state()
+    CS.out.steeringTorque = column_torque
+    active = car.CarControl.new_message()
+    active.latActive = True
+    active.actuators.steer = steer
+    _, sends = controller.update(inactive, CS, 0, toggles)
+    assert hrr_torque(sends) == 0
+    return [hrr_torque(controller.update(active.as_reader(), CS, 0, toggles)[1]) for _ in range(frames)]
+
+  # Driver holds half of the full torque (157 of 314 units = 400 Ncm); the ramp continues from there
+  assert first_torques(0.75, 157) == [408]
+  assert first_torques(-0.75, -157) == [-408]
+  # Never above the request
+  assert first_torques(0.25, 157, frames=3) == [200, 200, 200]
+  # Opposite direction, or no torque reading: ramp from zero as before
+  assert first_torques(0.5, -157) == [8]
+  assert first_torques(0.5, 0) == [8]
+
+
+def test_ls600h_column_torque_only_used_when_engaging():
+  controller, CS, toggles = build_controller(), build_car_state(), build_toggles()
+  active = car.CarControl.new_message()
+  active.latActive = True
+  active.actuators.steer = 0.5
+  active = active.as_reader()
+  assert hrr_torque(controller.update(active, CS, 0, toggles)[1]) == 8
+
+  CS.out.steeringTorque = 157
+  assert hrr_torque(controller.update(active, CS, 0, toggles)[1]) == 16
+  controller.update(car.CarControl.new_message().as_reader(), CS, 0, toggles)
+  assert hrr_torque(controller.update(active, CS, 0, toggles)[1]) == 400

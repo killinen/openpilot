@@ -1,6 +1,6 @@
 [
   {
     "title": "Hello sir!",
-    "text": "Below 60 km/h, steering corrections now get stronger as the speed drops: about 2x at 40 km/h, 4x at 30 km/h, up to 12x below 18 km/h. Before, they were the same at all speeds.\n\nAt 70-110 km/h, the car now responds more to small drifts in the lane. Before, its smallest steering commands often could not turn the wheel.\n\nHappy coming new year!"
+    "text": "This update tries to fix the steering wheel jump when steering engages.\n\nThe power steering assist used to drop to zero at that moment and take about 0.6 s to build back up. Now it starts from the torque already on the wheel.\n\nThere is a second cause, a short kick from the relays switching. That one is not fixed yet."
   }
 ]

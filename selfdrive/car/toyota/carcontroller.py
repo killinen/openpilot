@@ -47,6 +47,8 @@ TOYOTA_HRR_MAX_TORQUE_NCM = float(toyotacan.HRR_MAX_TORQUE_NCM)
 TOYOTA_HRR_DELTA_UP = 8.2
 TOYOTA_HRR_DELTA_DOWN = 12.2
 TOYOTA_HRR_ALPHA = 0.3
+# STEER_TORQUE_DRIVER reading per full HRR command, from logs of the emulated torque
+TOYOTA_HRR_SENSOR_UNITS = 314.0
 
 # Lock / unlock door commands - Credit goes to AlexandreSato!
 LOCK_CMD = b"\x40\x05\x30\x11\x00\x80\x00\x00"
@@ -65,6 +67,19 @@ def get_long_tune(CP, params):
 
 def lowpass_filter(new_val, prev_val, alpha):
   return alpha * new_val + (1 - alpha) * prev_val
+
+
+def hrr_engage_torque(requested_torque, column_torque):
+  """HRR command (Ncm) to start from when steering engages.
+
+  Closing the HRR relays replaces the real column torque with the command. Starting from zero took away the EPS
+  assist the driver was getting, and the wheel fell back until the command had ramped up. Start from the driver's
+  torque instead, but only in the requested direction and never above the request.
+  """
+  driver_torque = column_torque / TOYOTA_HRR_SENSOR_UNITS * TOYOTA_HRR_MAX_TORQUE_NCM
+  if driver_torque * requested_torque <= 0:
+    return 0.0
+  return math.copysign(min(abs(driver_torque), abs(requested_torque)), requested_torque)
 
 
 def apply_hrr_steering_limits(apply_torque, apply_torque_last):
@@ -114,6 +129,7 @@ class CarController(CarControllerBase):
     self.distance_button = 0
     self.use_hrr_steering = self.CP.carFingerprint in HRR_CAR
     self.last_hrr_tq = 0.0
+    self.hrr_active = False
     self.hrr_counter = 0
 
     # *** start long control state ***
@@ -177,6 +193,8 @@ class CarController(CarControllerBase):
 
       if lat_active:
         requested_hrr_tq = actuators.steer * TOYOTA_HRR_MAX_TORQUE_NCM
+        if not self.hrr_active:
+          self.last_hrr_tq = hrr_engage_torque(requested_hrr_tq, CS.out.steeringTorque)
         filtered_hrr_tq = lowpass_filter(requested_hrr_tq, self.last_hrr_tq, TOYOTA_HRR_ALPHA)
         apply_hrr_tq, delta_up_limited, delta_down_limited, max_limited = apply_hrr_steering_limits(filtered_hrr_tq, self.last_hrr_tq)
 
@@ -193,6 +211,7 @@ class CarController(CarControllerBase):
         self.steer_rate_limited = False
 
       self.last_hrr_tq = apply_hrr_tq
+      self.hrr_active = lat_active
       can_sends.append(toyotacan.create_hrr_torque_command(apply_hrr_tq, lat_active, self.hrr_counter, hrr_limit_flags))
       self.hrr_counter = (self.hrr_counter + 1) & 0x0F
       applied_steer = apply_hrr_tq / TOYOTA_HRR_MAX_TORQUE_NCM
